@@ -72,7 +72,7 @@ jobs:
         run: |
           New-Item -ItemType Directory -Force -Path dist | Out-Null
           $csc = "C:\Windows\Microsoft.NET\Framework64\v4.0.30319\csc.exe"
-          & $csc /nologo /optimize+ /target:exe /out:dist\TYPE-2652-24J-BiosUpdater.exe updater\Program.cs
+          & $csc /nologo /optimize+ /target:winexe /r:System.Windows.Forms.dll /r:System.Drawing.dll /out:dist\TYPE-2652-24J-BiosUpdater.exe updater\Program.cs
           if ($LASTEXITCODE -ne 0) { throw "csc.exe failed with exit code $LASTEXITCODE" }
           Copy-Item "IBM-1EET73WW(1.19).rom" "dist/"
           Copy-Item '$0182000.FL1' "dist/"
