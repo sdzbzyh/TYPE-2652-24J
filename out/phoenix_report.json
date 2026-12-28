@@ -1,0 +1,182 @@
+{
+  "rom": {
+    "file": "IBM-1EET73WW(1.19).rom",
+    "size_bytes": 524288,
+    "sha256": "70f33fac79b4c436d1df8bb9a841ea577f18f497667d013aa94b6ed80c564903",
+    "checksum8": 12,
+    "checksum16_le": "0x7ec0",
+    "uvpd_offset": "0x6ef81",
+    "bcp_count": 37,
+    "bcp_segments": [
+      {
+        "name": "BCPQKB",
+        "offset": "0x6f2fb"
+      },
+      {
+        "name": "BCPSYS",
+        "offset": "0x6f307"
+      },
+      {
+        "name": "BCPOST",
+        "offset": "0x6f387"
+      },
+      {
+        "name": "BCPFDD",
+        "offset": "0x6f3c6"
+      },
+      {
+        "name": "BCPMCF",
+        "offset": "0x6f3d9"
+      },
+      {
+        "name": "BCPMSF",
+        "offset": "0x6f40a"
+      },
+      {
+        "name": "BCPMST",
+        "offset": "0x6f41f"
+      },
+      {
+        "name": "BCPMCT",
+        "offset": "0x6f42b"
+      },
+      {
+        "name": "BCPMNT",
+        "offset": "0x6f437"
+      },
+      {
+        "name": "BCPSMP",
+        "offset": "0x6f443"
+      },
+      {
+        "name": "BCPP6",
+        "offset": "0x6f472"
+      },
+      {
+        "name": "BCPMCD",
+        "offset": "0x6f488"
+      },
+      {
+        "name": "BCPMCD",
+        "offset": "0x6f496"
+      },
+      {
+        "name": "BCPMCD",
+        "offset": "0x6f4bc"
+      },
+      {
+        "name": "BCPHDD",
+        "offset": "0x6f4cc"
+      },
+      {
+        "name": "BCPHDF",
+        "offset": "0x6f4ed"
+      },
+      {
+        "name": "BCPNVS",
+        "offset": "0x6f4fc"
+      },
+      {
+        "name": "BCPCI",
+        "offset": "0x6f518"
+      },
+      {
+        "name": "BCPWFM",
+        "offset": "0x6f54a"
+      },
+      {
+        "name": "BCPQBT",
+        "offset": "0x6f556"
+      },
+      {
+        "name": "BCPVLG",
+        "offset": "0x6f56c"
+      },
+      {
+        "name": "BCPMB3",
+        "offset": "0x6f57c"
+      },
+      {
+        "name": "BCPUSB",
+        "offset": "0x6f58a"
+      },
+      {
+        "name": "BCPACP",
+        "offset": "0x6f5a2"
+      },
+      {
+        "name": "BCPKBF",
+        "offset": "0x6f5c5"
+      },
+      {
+        "name": "BCPMOU",
+        "offset": "0x6f5d1"
+      },
+      {
+        "name": "BCPVPD",
+        "offset": "0x6f5de"
+      },
+      {
+        "name": "BCPND",
+        "offset": "0x6f600"
+      },
+      {
+        "name": "BCPSEC",
+        "offset": "0x6f617"
+      },
+      {
+        "name": "BCPBMP",
+        "offset": "0x6f625"
+      },
+      {
+        "name": "BCPDMI",
+        "offset": "0x6f6ad"
+      },
+      {
+        "name": "BCPCMP",
+        "offset": "0x6f6d6"
+      },
+      {
+        "name": "BCPNV",
+        "offset": "0x6f6f7"
+      },
+      {
+        "name": "BCPCPU",
+        "offset": "0x6f716"
+      },
+      {
+        "name": "BCPCHP",
+        "offset": "0x6f76b"
+      },
+      {
+        "name": "BCPPNP",
+        "offset": "0x6f78c"
+      },
+      {
+        "name": "BCPFCP",
+        "offset": "0x7db73"
+      }
+    ],
+    "acpi": {
+      "rsdp_offset": "0x6f010",
+      "oem_id": "IBM",
+      "revision": 2,
+      "rsdp_checksum8_v1": 89,
+      "ssdt_markers": [
+        "0x71fca",
+        "0x71fdd",
+        "0x72018",
+        "0x7202b"
+      ]
+    }
+  },
+  "fl1": {
+    "size_bytes": 439400,
+    "magic": "BCPVPD",
+    "version_raw": "1.19",
+    "date_raw": "10/16/06",
+    "checksum8": 18,
+    "checksum16_le": "0x8dda",
+    "sha256": "0d432098bc9939461c122db5568e949a10fe7daaa3f38f8287aa8c06afa24f0c"
+  }
+}

@@ -1,0 +1,151 @@
+{
+  "rom": {
+    "file": "IBM-1EET73WW(1.19).rom",
+    "size_bytes": 524288,
+    "size_hex": "0x80000",
+    "sha256": "70f33fac79b4c436d1df8bb9a841ea577f18f497667d013aa94b6ed80c564903",
+    "markers": {
+      "NAPI": [
+        "0x00000",
+        "0x00ea1"
+      ],
+      "MSIZ": [
+        "0x00007",
+        "0x00ea8"
+      ],
+      "BBSI": [
+        "0x0000f",
+        "0x00eb0"
+      ],
+      "ESCD": [
+        "0x00017",
+        "0x00eb8"
+      ],
+      "ELOG": [
+        "0x0001f",
+        "0x00ec0",
+        "0x6e947",
+        "0x6e971"
+      ],
+      "UVPD": [
+        "0x6ef81"
+      ],
+      "RSD PTR": [
+        "0x6f010"
+      ],
+      "SSDT": [
+        "0x71fca",
+        "0x71fdd",
+        "0x72018",
+        "0x7202b"
+      ],
+      "1EET73WW": [
+        "0x6ef8d",
+        "0x6f33e"
+      ],
+      "BCPSEGMENT": [
+        "0x6f2e0"
+      ]
+    },
+    "bcp_segments": [
+      "BCPACP",
+      "BCPBMP",
+      "BCPCHP",
+      "BCPCI",
+      "BCPCMP",
+      "BCPCPU",
+      "BCPDMI",
+      "BCPFCP",
+      "BCPFDD",
+      "BCPHDD",
+      "BCPHDF",
+      "BCPKBF",
+      "BCPMB3",
+      "BCPMCD",
+      "BCPMCF",
+      "BCPMCT",
+      "BCPMNT",
+      "BCPMOU",
+      "BCPMSF",
+      "BCPMST",
+      "BCPND",
+      "BCPNV",
+      "BCPNVS",
+      "BCPOST",
+      "BCPP6",
+      "BCPPNP",
+      "BCPQBT",
+      "BCPQKB",
+      "BCPSEC",
+      "BCPSEGMENTB",
+      "BCPSMP",
+      "BCPSYS",
+      "BCPUSB",
+      "BCPVLG",
+      "BCPVPD",
+      "BCPWFM"
+    ],
+    "ati_oprom_string_offset": "0x4ecb7",
+    "reset_vector_hex": "e9 99 e0 00 00 00 00 00 ea f9 e0 00 f0 00 00 00"
+  },
+  "fl1": {
+    "file": "$0182000.FL1",
+    "size_bytes": 439400,
+    "size_hex": "0x6b468",
+    "sha256": "0d432098bc9939461c122db5568e949a10fe7daaa3f38f8287aa8c06afa24f0c",
+    "header_magic": "BCPVPD",
+    "uvpd_offset": "0x0023",
+    "uvpd_string": "UVPD0RESERVE1EET73WW "
+  },
+  "fl2": {
+    "file": "$0182000.FL2",
+    "size_bytes": 315404,
+    "sha256": "cb7c8a8cc6dd956ceb2573bb56a4d8e1f84a4fc02ba22b0fe773de4558943d11",
+    "line_count": 4097,
+    "record_counts": {
+      "S1": 2048,
+      "S2": 2048,
+      "S9": 1
+    },
+    "decoded_s1_bytes": 65536,
+    "decoded_s2_bytes": 65536,
+    "decoded_total_bytes": 131072,
+    "ec_version": "1EHT20WW"
+  },
+  "exe": {
+    "file": "1euj16us.exe",
+    "size_bytes": 978024,
+    "sha256": "907ee980024060c9a5f12d21c70167796bca1082c22aab8b5f7b7d602b226427",
+    "pe_offset": "0xf0",
+    "machine": "0x014c",
+    "sections": [
+      {
+        "name": ".text",
+        "raw_offset": "0x001000",
+        "raw_size": 73728
+      },
+      {
+        "name": ".rdata",
+        "raw_offset": "0x013000",
+        "raw_size": 8192
+      },
+      {
+        "name": ".data",
+        "raw_offset": "0x015000",
+        "raw_size": 8192
+      },
+      {
+        "name": ".rsrc",
+        "raw_offset": "0x017000",
+        "raw_size": 184320
+      }
+    ],
+    "overlay_offset": "0x044000",
+    "overlay_size_bytes": 699496,
+    "embedded_references": [
+      "\\1EUJ16US.IMG",
+      "\\BIOSUPTP.EXE",
+      "\\EFLASHAS.SYS"
+    ]
+  }
+}
