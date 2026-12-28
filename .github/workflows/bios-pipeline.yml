@@ -1,0 +1,82 @@
+name: BIOS Analysis & Packaging Pipeline
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - main
+      - "arena/**"
+
+jobs:
+  analyze:
+    name: Analyze BIOS & Reference EC
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Run BIOS analyzer (JSON report)
+        run: |
+          mkdir -p out
+          python3 tools/bios_analyzer.py --json > out/bios_report.json
+          python3 tools/rom_inspect.py --min-len 1024 > out/rom_freespace.txt
+
+      - name: Decode reference EC firmware
+        run: |
+          python3 tools/extract_ec.py --output out/ec_1EHT20WW.bin
+
+      - name: Upload analysis artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: bios-analysis-reports
+          path: out/
+
+  windows-prepare:
+    name: Windows Packaging Preparation
+    needs: analyze
+    runs-on: windows-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Download analysis artifacts
+        uses: actions/download-artifact@v4
+        with:
+          name: bios-analysis-reports
+          path: out
+
+      - name: Verify original BIOS files
+        shell: pwsh
+        run: |
+          $files = @(
+            @{ Path = "IBM-1EET73WW(1.19).rom"; Sha256 = "70f33fac79b4c436d1df8bb9a841ea577f18f497667d013aa94b6ed80c564903" },
+            @{ Path = '$0182000.FL1';           Sha256 = "0d432098bc9939461c122db5568e949a10fe7daaa3f38f8287aa8c06afa24f0c" },
+            @{ Path = "1euj16us.exe";           Sha256 = "907ee980024060c9a5f12d21c70167796bca1082c22aab8b5f7b7d602b226427" }
+          )
+          foreach ($f in $files) {
+            $actual = (Get-FileHash -Algorithm SHA256 -Path $f.Path).Hash.ToLower()
+            if ($actual -ne $f.Sha256) {
+              throw "SHA256 mismatch for $($f.Path): expected $($f.Sha256), got $actual"
+            }
+            Write-Host "OK: $($f.Path) -> $actual"
+          }
+
+      - name: Stage BIOS workspace artifact
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force -Path dist | Out-Null
+          Copy-Item "IBM-1EET73WW(1.19).rom" "dist/"
+          Copy-Item '$0182000.FL1' "dist/"
+          Copy-Item "out/bios_report.json" "dist/"
+          Copy-Item "out/rom_freespace.txt" "dist/"
+
+      - name: Upload Windows stage artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: windows-bios-stage
+          path: dist/

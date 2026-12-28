@@ -1,0 +1,11 @@
+ROM: IBM-1EET73WW(1.19).rom (524288 bytes = 0x80000)
+
+[0xFF runs >= 1024 B]: 3 region(s), total 87012 B (85.0 KB)
+  0x0076e .. 0x00c5e  (  1264 B / 1.2 KB)
+  0x0160f .. 0x01fff  (  2544 B / 2.5 KB)
+  0x02000 .. 0x16504  ( 83204 B / 81.3 KB)
+
+[0x00 runs >= 1024 B]: 3 region(s), total 14056 B (13.7 KB)
+  0x5cd59 .. 0x5d5a7  (  2126 B / 2.1 KB)
+  0x5dc05 .. 0x5ec04  (  4095 B / 4.0 KB)
+  0x7afff .. 0x7ce9a  (  7835 B / 7.7 KB)
