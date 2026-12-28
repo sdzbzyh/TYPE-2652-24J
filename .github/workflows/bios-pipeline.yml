@@ -83,8 +83,9 @@ jobs:
       - name: Smoke test updater (--dry-run)
         shell: pwsh
         run: |
-          .\dist\TYPE-2652-24J-BiosUpdater.exe --dry-run
-          if ($LASTEXITCODE -ne 0) { throw "Updater dry-run failed" }
+          $p = Start-Process -FilePath ".\dist\TYPE-2652-24J-BiosUpdater.exe" -ArgumentList "--dry-run" -Wait -PassThru -NoNewWindow
+          if ($p.ExitCode -ne 0) { throw "Updater dry-run failed with exit code $($p.ExitCode)" }
+          Write-Host "Dry-run passed with exit code $($p.ExitCode)"
 
       - name: Upload Windows BIOS updater artifact
         uses: actions/upload-artifact@v4
