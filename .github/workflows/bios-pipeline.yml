@@ -20,11 +20,12 @@ jobs:
         with:
           python-version: "3.12"
 
-      - name: Run BIOS analyzer (JSON report)
+      - name: Run BIOS analyzer & Phoenix inspection
         run: |
           mkdir -p out
           python3 tools/bios_analyzer.py --json > out/bios_report.json
           python3 tools/rom_inspect.py --min-len 1024 > out/rom_freespace.txt
+          python3 tools/phoenix_tool.py --out out/phoenix_report.json
 
       - name: Decode reference EC firmware
         run: |
@@ -36,8 +37,8 @@ jobs:
           name: bios-analysis-reports
           path: out/
 
-  windows-prepare:
-    name: Windows Packaging Preparation
+  windows-build:
+    name: Build Windows BIOS Updater (.exe)
     needs: analyze
     runs-on: windows-latest
     steps:
@@ -66,17 +67,27 @@ jobs:
             Write-Host "OK: $($f.Path) -> $actual"
           }
 
-      - name: Stage BIOS workspace artifact
+      - name: Compile TYPE-2652-24J-BiosUpdater.exe
         shell: pwsh
         run: |
           New-Item -ItemType Directory -Force -Path dist | Out-Null
+          $csc = "C:\Windows\Microsoft.NET\Framework64\v4.0.30319\csc.exe"
+          & $csc /nologo /optimize+ /target:exe /out:dist\TYPE-2652-24J-BiosUpdater.exe updater\Program.cs
+          if ($LASTEXITCODE -ne 0) { throw "csc.exe failed with exit code $LASTEXITCODE" }
           Copy-Item "IBM-1EET73WW(1.19).rom" "dist/"
           Copy-Item '$0182000.FL1' "dist/"
           Copy-Item "out/bios_report.json" "dist/"
+          Copy-Item "out/phoenix_report.json" "dist/"
           Copy-Item "out/rom_freespace.txt" "dist/"
 
-      - name: Upload Windows stage artifact
+      - name: Smoke test updater (--dry-run)
+        shell: pwsh
+        run: |
+          .\dist\TYPE-2652-24J-BiosUpdater.exe --dry-run
+          if ($LASTEXITCODE -ne 0) { throw "Updater dry-run failed" }
+
+      - name: Upload Windows BIOS updater artifact
         uses: actions/upload-artifact@v4
         with:
-          name: windows-bios-stage
+          name: TYPE-2652-24J-Windows-BiosUpdater
           path: dist/
