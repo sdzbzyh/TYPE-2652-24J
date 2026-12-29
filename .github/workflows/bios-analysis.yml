@@ -163,6 +163,23 @@ jobs:
           python3 scripts/bmp_tool.py check blobs/logo9-268x180.bmp
           python3 scripts/bmp_tool.py check blobs/logo10-272x36.bmp
 
+      - name: "11e. 「完整现代化」镜像（--preset modern）"
+        run: |
+          set -euo pipefail
+          python3 scripts/build.py --preset modern --tag modern
+          python3 scripts/module_tool.py verify dist/1EET73WW-modern.rom
+          python3 scripts/diff_report.py 'IBM-1EET73WW(1.19).rom' dist/1EET73WW-modern.rom
+          python3 -c "
+          from pathlib import Path
+          a = Path('IBM-1EET73WW(1.19).rom').read_bytes()
+          b = Path('dist/1EET73WW-modern.rom').read_bytes()
+          assert a[:0x2000] == b[:0x2000], '引导块区被改动'
+          assert b.count(b'1EET73WW') == a.count(b'1EET73WW'), '版本串被改动'
+          n = sum(1 for i in range(len(a)) if a[i] != b[i])
+          assert n < 20480, f'差异过大: {n} B'
+          print(f'OK: modern 与官方差异 {n} B，引导块区与版本串原样')
+          "
+
       - name: "11d. 模块注入实验镜像（P1）"
         run: |
           set -euo pipefail

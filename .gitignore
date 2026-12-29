@@ -3,3 +3,6 @@ __pycache__/
 output/
 *.rom.tmp
 dist/
+
+# 用户自备的第三方 ROM（再分发许可各不相同，不入库）
+local/

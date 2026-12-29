@@ -13,7 +13,7 @@
 纯 Python 固件工具链：解包 → 审计 → 可复现地打补丁 → 产出可刷镜像。
 
 * **能做的事已经做到"软件层面能证明"的极限**：35 个模块全解包、LH5 编解码闭环、
-  可复现构建、发布镜像逐字节可审计、45 项结构自检全绿、CI 两个 workflow 全绿。
+  可复现构建、发布镜像逐字节可审计、63 项结构自检全绿、CI 两个 workflow 全绿。
 * **剩下的全部卡在同一件事上：没有真实 A30 可验证**。所有镜像都只是"结构正确"，
   不是"验证过能用"（manifest 里 `flashable: false`）。
 * **下一步只有三条路**：①拿真机按 `docs/VERIFICATION.md` 走一遍；
@@ -26,7 +26,9 @@
 
 ```bash
 ./build.sh                          # 自检 + 构建发布集 + 与原厂 FL1 差异审计（≈15 s）
-python3 tests/test_pipeline.py      # 45 项结构自检（≈8 s）
+python3 scripts/build.py --preset modern --tag modern   # 「完整现代化」镜像
+python3 scripts/package_release.py --preset modern --name modern-1.0  # 打包成入库成品
+python3 tests/test_pipeline.py      # 63 项结构自检（≈8 s）
 python3 scripts/boot_env_report.py 'IBM-1EET73WW(1.19).rom'   # USB/PXE/启动设备清单
 ```
 
@@ -52,6 +54,7 @@ python3 scripts/boot_env_report.py 'IBM-1EET73WW(1.19).rom'   # USB/PXE/启动�
 | 网络启动原生支持：Intel Boot Agent 4.0.22 / PXE 2.1（`8086:1031`） | `boot_env_report.py` |
 | USB 只支持 **USB FDD**，无 USB-HDD/CD；只有 UHCI(1.1) | `boot_env_report.py` |
 | 注入新模块在结构上可行（36 模块、链 2 条可遍历、校验和仍为 0） | `inject_module.py` / `patches/60-*` |
+| 「完整现代化」镜像可构建：与官方只差 9 段/17,603 B，引导块区逐字节相同 | `--preset modern` + `tests/` `[7]` 段 |
 
 ### ❓ 未验证（需要真机或编程器）
 | 事项 | 为什么没验证 | 怎么验证 |
@@ -88,7 +91,11 @@ python3 scripts/boot_env_report.py 'IBM-1EET73WW(1.19).rom'   # USB/PXE/启动�
 | 固件结构、模块表、校验和体系 | `docs/BIOS_MOD_GUIDE.md` |
 | 现代 U 盘 / 网络 / 设置项能不能做 | `docs/MODERN_BOOT.md` |
 | 有编程器 / 换大芯片能做什么 | `docs/BIG_CHIP_PLAN.md` |
+| 想要**已经打包好的成品** | `releases/modern-1.0/`（rom + FL1 + manifest + SHA256SUMS + README） |
+| 想重新打包成品 | `python3 scripts/package_release.py --preset modern --name modern-1.0` |
 | 想加新补丁 | `patches/*.json` + `patches/README.md`（字段说明与底线） |
+| 想要"一次装全"的镜像 | `--preset modern`（见 `docs/RELEASE.md` §7） |
+| 想在固件里加 USB 启动 | `--preset modern-usb` + `local/user-oprom.bin`（见 `docs/RELEASE.md` §8） |
 | 想改工具 | `scripts/`（每个文件头部 docstring 都写了"为什么需要它"） |
 | 早期（已被推翻的）评估 | `docs/ANALYSIS_AND_ROADMAP.md`（顶部有纠偏表） |
 
@@ -111,7 +118,7 @@ python3 scripts/boot_env_report.py 'IBM-1EET73WW(1.19).rom'   # USB/PXE/启动�
 | `scripts/boot_env_report.py` | USB/PXE/启动设备清单的硬事实 |
 | `scripts/checksum_probe.py` | 整片校验假设矩阵（已排除项留档） |
 | `scripts/updater_extract.py` / `exepack.py` | 官方更新包解包、危机盘重建 |
-| `tests/test_pipeline.py` | 45 项端到端结构自检 |
+| `tests/test_pipeline.py` | 63 项端到端结构自检 |
 
 ---
 
@@ -159,6 +166,8 @@ python3 scripts/boot_env_report.py 'IBM-1EET73WW(1.19).rom'   # USB/PXE/启动�
 1EET73WW-release.rom   524288 B  0d70fde17d9225af44ee3029aea9a428e80928de1106b9d3d855be105d7d8ae1
 1EET73WW-release.FL1   439392 B  159dcbe3ff0bf337a71c549a25b39a3ba42703472f679d0fa8446e484f2da974
 1EET73WW-inject.rom    524288 B  fe10122c2512349095c3e731c398cfa1e7961c7e2c1b7563f87dbc7252c6d041
+1EET73WW-modern.rom    524288 B  cb24a3a0b2cb44c1a2d57500a673099673ce5c15a9ad16cdc528d118917a33c1   ← 完整现代化
+1EET73WW-modern.FL1    436187 B  46c63058097d90e7f5c8a3dc6466ffb30908bf0d43702173815db4e45a2b0157
 ```
 
 复现：
@@ -167,6 +176,7 @@ python3 scripts/boot_env_report.py 'IBM-1EET73WW(1.19).rom'   # USB/PXE/启动�
 python3 scripts/build.py --no-fl1                       # identity
 python3 scripts/build.py --release --tag release        # 发布集
 python3 scripts/build.py --enable inject-test-oprom --tag inject --no-fl1   # P1 实验镜像
+python3 scripts/build.py --preset modern --tag modern                        # 完整现代化镜像
 ```
 
 ---
