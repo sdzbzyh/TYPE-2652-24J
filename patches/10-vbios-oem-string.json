@@ -1,0 +1,18 @@
+{
+  "id": "vbios-oem-string",
+  "description": "把 ATI VBIOS 的 OEM 标识 lxibm.ven 改成 type2652j（同长度覆盖，未压缩 oprom0，自动修 Option ROM 校验和）",
+  "enabled": false,
+  "type": "bytes",
+  "notes": "纯标识性改动，用来验证『原地改 + 校验和重算』链路；不改变显卡初始化行为。oem 串位于 0x4ECF7（全 ROM 唯一）。",
+  "patches": [
+    {
+      "offset": "0x4ECF7",
+      "expect": "6c7869626d2e76656e",
+      "replace": "74797065323635326a"
+    }
+  ],
+  "fixups": [
+    "auto"
+  ],
+  "release": true
+}

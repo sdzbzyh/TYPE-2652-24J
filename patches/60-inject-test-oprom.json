@@ -1,0 +1,14 @@
+{
+  "id": "inject-test-oprom",
+  "description": "把 2 KB 测试选项 ROM 作为新模块注入空闲区（验证固件会不会执行注入的 ROM）",
+  "enabled": false,
+  "release": false,
+  "type": "inject",
+  "blob": "blobs/test-oprom-2k.bin",
+  "module_type": "R",
+  "at": "0x2000",
+  "load_segment": "0x0",
+  "load_offset": "0x0",
+  "chain": true,
+  "notes": "这是 docs/BIG_CHIP_PLAN.md 的 P1 实验：屏幕出现 'A30 INJECT OK' 就说明固件会加载注入的模块，可以继续塞 Plop/xTIDE/iPXE。只保证结构合法（模块 36 个、链 2 条可遍历、sum8/sum32 为 0），**未上机验证**。"
+}

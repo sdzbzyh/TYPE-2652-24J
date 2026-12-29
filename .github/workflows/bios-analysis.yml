@@ -1,0 +1,243 @@
+name: ThinkPad A30 BIOS Unpack & Audit
+
+# 纯 Python 3 套件：解 BCPVPD(.FL1) → 512KB 镜像 → 35 个 BCP 模块（LH5 解压）
+# → Option ROM / ACPI 抽取 → 1802 白名单定位 → 校验和检查。
+# 不依赖任何闭源工具（不需要 phcomp.exe / phnxdeco 二进制）；
+# capstone 只用于反汇编上下文，缺失时会自动降级（并给出提示）。
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - main
+      - "arena/**"
+    paths:
+      - "scripts/**"
+      - "patches/**"
+      - "IBM-1EET73WW(1.19).rom"
+      - "$0182000.FL1"
+      - ".github/workflows/bios-analysis.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  unpack-and-audit:
+    name: Unpack & audit firmware
+    runs-on: ubuntu-latest
+    steps:
+      - name: 1. Checkout
+        uses: actions/checkout@v4
+
+      - name: 2. Set up Python + capstone
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install capstone
+        run: python3 -m pip install --upgrade pip capstone
+
+      - name: 3. Verify firmware hashes (防止分析到错误的文件)
+        shell: bash
+        run: |
+          set -euo pipefail
+          check() {
+            local file="$1" want="$2"
+            local got
+            got=$(sha256sum "$file" | awk '{print $1}')
+            if [ "$got" != "$want" ]; then
+              echo "::error file=$file::SHA256 mismatch: expected $want, got $got"
+              exit 1
+            fi
+            echo "OK: $file -> $got"
+          }
+          check "IBM-1EET73WW(1.19).rom" "70f33fac79b4c436d1df8bb9a841ea577f18f497667d013aa94b6ed80c564903"
+          check '$0182000.FL1'           "0d432098bc9939461c122db5568e949a10fe7daaa3f38f8287aa8c06afa24f0c"
+
+      - name: 4. Unpack BCPVPD (.FL1) → full image
+        run: |
+          mkdir -p output/fl1
+          python3 scripts/bcpvpd.py '$0182000.FL1' output/fl1/A30_from_FL1.bin \
+            --compare 'IBM-1EET73WW(1.19).rom'
+
+      - name: 5. Analyze official ROM (modules + Option ROM + ACPI)
+        run: |
+          mkdir -p output/rom
+          python3 scripts/bios_analyzer.py 'IBM-1EET73WW(1.19).rom' output/rom
+
+      - name: 6. Analyze FL1 (decompressed first)
+        run: python3 scripts/bios_analyzer.py '$0182000.FL1' output/fl1/analysis
+
+      - name: 7. Locate 1802 / MiniPCI whitelist (exit 2 = not present, expected for A30)
+        run: |
+          set +e
+          python3 scripts/find_1802.py 'IBM-1EET73WW(1.19).rom' output/whitelist
+          rc=$?
+          if [ $rc -eq 2 ]; then
+            echo "::notice::本固件未发现 1802 白名单机制（A30/2001 预期结果）"
+          elif [ $rc -ne 0 ]; then
+            echo "::error::find_1802.py failed with exit code $rc"
+            exit $rc
+          fi
+
+      - name: 8. Checksum / structure overview
+        run: python3 scripts/patch_tools.py inspect 'IBM-1EET73WW(1.19).rom' > output/checksums.json
+
+      - name: "9. Self-test: 解压器可逆性 + 模块完整性"
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import sys, struct
+          from pathlib import Path
+          sys.path.insert(0, "scripts")
+          from bios_analyzer import enumerate_bcp_modules, MODULE_HEADER_LEN
+          from lh5 import lh5_decode
+
+          rom = Path("IBM-1EET73WW(1.19).rom").read_bytes()
+          mods = enumerate_bcp_modules(rom)
+          assert len(mods) == 35, f"expected 35 modules, got {len(mods)}"
+          bad = []
+          for m in mods:
+              if m["compression"] != "LH5":
+                  continue
+              off = m["offset"] + MODULE_HEADER_LEN
+              blob = rom[off:off + m["packed_len"]]
+              declared = struct.unpack_from("<I", blob, 0)[0]
+              if declared != m["expanded_len"]:
+                  bad.append((m["name"], "header length mismatch"))
+                  continue
+              try:
+                  out = lh5_decode(blob[4:], m["expanded_len"])
+              except Exception as exc:
+                  bad.append((m["name"], f"decode error: {exc}"))
+                  continue
+              if len(out) != m["expanded_len"]:
+                  bad.append((m["name"], f"short output {len(out)}"))
+          if bad:
+              for name, why in bad:
+                  print(f"::error::{name}: {why}")
+              sys.exit(1)
+          print(f"OK: {len(mods)} modules parsed, all LH5 modules decompress to declared size")
+          PY
+
+      - name: "10. 模块链自检（module_tool verify）"
+        run: |
+          set -euo pipefail
+          python3 scripts/module_tool.py verify 'IBM-1EET73WW(1.19).rom'
+          python3 scripts/module_tool.py free 'IBM-1EET73WW(1.19).rom'
+
+      - name: "11. 构建自检：identity 必须与官方 ROM 逐字节一致"
+        run: |
+          set -euo pipefail
+          python3 scripts/build.py --no-fl1
+          got=$(sha256sum dist/1EET73WW-identity.rom | awk '{print $1}')
+          want=$(sha256sum 'IBM-1EET73WW(1.19).rom' | awk '{print $1}')
+          if [ "$got" != "$want" ]; then
+            echo "::error::identity build 与官方镜像不一致: $got != $want"
+            exit 1
+          fi
+          echo "OK: identity build == official ROM ($got)"
+
+      - name: "10b. 结构自检（tests/test_pipeline.py）"
+        run: python3 tests/test_pipeline.py
+
+      - name: "11a. 发布集构建 + 差异审计"
+        run: |
+          set -euo pipefail
+          python3 scripts/build.py --release --tag release
+          python3 scripts/module_tool.py verify dist/1EET73WW-release.rom
+          python3 scripts/bcpvpd.py dist/1EET73WW-release.FL1 /tmp/new.bin
+          python3 scripts/bcpvpd.py '$0182000.FL1' /tmp/oem.bin
+          # 允许范围 = 发布集可能触及的字节带（VBIOS 串 / Option ROM 校验字节 /
+          # EXTD 扩展校验余额字段 / strings0 整块）。补丁集变了就要同步改这里 —— 这是刻意的"人工确认点"。
+          python3 scripts/diff_report.py /tmp/oem.bin /tmp/new.bin \
+            --only 4EC00-4ED00,60000-60008,691C0-691C8,778D4-7A400
+
+      - name: "11c. 启动环境报告（USB / PXE / 启动设备清单）"
+        run: python3 scripts/boot_env_report.py 'IBM-1EET73WW(1.19).rom'
+
+      - name: "11b. 微码容器校验（update0）+ BMP 结构校验"
+        run: |
+          set -euo pipefail
+          python3 scripts/microcode_tool.py list 'IBM-1EET73WW(1.19).rom'
+          python3 scripts/microcode_tool.py verify 'IBM-1EET73WW(1.19).rom'
+          python3 scripts/bmp_tool.py check blobs/logo9-268x180.bmp
+          python3 scripts/bmp_tool.py check blobs/logo10-272x36.bmp
+
+      - name: "11d. 模块注入实验镜像（P1）"
+        run: |
+          set -euo pipefail
+          python3 scripts/mk_test_oprom.py blobs/test-oprom-2k.bin
+          python3 scripts/inject_module.py 'IBM-1EET73WW(1.19).rom' \
+            blobs/test-oprom-2k.bin --dry-run
+          python3 scripts/build.py --enable inject-test-oprom --tag inject --no-fl1
+          python3 scripts/module_tool.py verify dist/1EET73WW-inject.rom
+          python3 scripts/diff_report.py 'IBM-1EET73WW(1.19).rom' dist/1EET73WW-inject.rom | head -20
+
+      - name: "12. LH5 编码器闭环自检（27 个压缩模块：解压 → 重压缩 → 再解压）"
+        run: python3 scripts/lh5.py --selftest 'IBM-1EET73WW(1.19).rom'
+
+      - name: "12b. 补丁构建 + FL1 重打包（含整片校验和自检）"
+        run: |
+          set -euo pipefail
+          python3 scripts/build.py --all --tag all
+          python3 scripts/module_tool.py verify dist/1EET73WW-all.rom
+          python3 scripts/bcpvpd.py dist/1EET73WW-all.FL1 /tmp/repack.bin
+          python3 scripts/bcpvpd.py '$0182000.FL1' /tmp/oem_fl1.bin
+          # .FL1 打包约定：0~0x2000 沿用原厂 FL1 的引导块头部，0x2000 以上 = 构建镜像
+          python3 -c "
+          from pathlib import Path
+          a = Path('/tmp/repack.bin').read_bytes()
+          oem = Path('/tmp/oem_fl1.bin').read_bytes()
+          rom = Path('dist/1EET73WW-all.rom').read_bytes()
+          assert a[:0x2000] == oem[:0x2000], 'FL1 的 [0,0x2000) 必须与原厂一致'
+          assert a[0x2000:len(rom)] == rom[0x2000:], 'FL1 回读与镜像不一致（0x2000 以上）'
+          assert a[len(rom):] == oem[len(rom):], '末尾附加表必须原样保留'
+          print(f'OK: FL1 0x2000 以上回读一致（镜像 {len(rom)} B，解压载荷 {len(a)} B）')
+          "
+          python3 scripts/diff_report.py /tmp/oem_fl1.bin /tmp/repack.bin | tail -2
+
+      - name: "13. 官方更新包解包（刷写引擎 + 危机恢复盘）"
+        run: |
+          set -euo pipefail
+          python3 scripts/updater_extract.py 1euj16us.exe output/updater
+          python3 - <<'PY'
+          import hashlib
+          from pathlib import Path
+          img = Path("output/updater/1EUJ16US.IMG")
+          fl1 = Path("output/updater/floppy/$0182000.FL1")
+          ref = Path("$0182000.FL1")
+          assert img.stat().st_size == 1474560, "危机盘镜像大小异常"
+          assert hashlib.sha256(fl1.read_bytes()).digest() == hashlib.sha256(ref.read_bytes()).digest(), \
+              "危机盘内的 FL1 与仓库根目录官方 FL1 不一致"
+          print("OK: 危机盘镜像 1,474,560 B；盘内 FL1 与官方 FL1 逐字节一致")
+          PY
+
+      - name: 14. Job summary
+        run: |
+          {
+            echo "### ThinkPad A30 (1EET73WW) BIOS 解包与审计"
+            echo ""
+            echo '```'
+            cat output/rom/summary.txt
+            echo '```'
+            echo ""
+            echo "#### 构建产物"
+            echo ""
+            echo '```'
+            ls -l dist/ 2>/dev/null || true
+            python3 -c "import json,glob;[print(f, json.load(open(f))['checksums']['standard'], json.load(open(f))['checksums']['extended']) for f in sorted(glob.glob('dist/*.manifest.json'))]" || true
+            echo '```'
+            echo ""
+            echo "#### 1802 白名单定位结论"
+            echo ""
+            sed -n '1,200p' output/whitelist/whitelist_findings.md
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: 15. Upload artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: a30-bios-unpacked
+          path: |
+            output/
+            dist/
+          if-no-files-found: error

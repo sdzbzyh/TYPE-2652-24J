@@ -1,0 +1,15 @@
+{
+  "id": "boot-logo",
+  "description": "把开机画面 logo9（268×180 8bpp BMP）换成自绘极简图",
+  "enabled": false,
+  "type": "module",
+  "module": "logo9.ROM",
+  "compression": "lh5",
+  "require_same_length": true,
+  "replace_with_file": "blobs/logo9-268x180.bmp",
+  "notes": "logo9 就是 POST 时的 IBM ThinkPad 开机画面（268×180、8bpp、像素从 0x436 起，49318 B 与 0x436+268×180 完全吻合）。替换图必须同尺寸同 bpp，本仓库用 scripts/bmp_tool.py gen 生成（纯 Python，无 PIL）。真实观感只能上机验证；结构合法性由 bmp_tool check 保证。",
+  "fixups": [
+    "auto"
+  ],
+  "release": false
+}

@@ -1,0 +1,18 @@
+{
+  "id": "acpi-kou-constant",
+  "description": "改 TP-SSDT2 里 Method(KOU2) 的返回常量 0x64(100) → 0x5F(95)（未压缩 ACPI 表，自动修表校验和）",
+  "enabled": false,
+  "type": "bytes",
+  "notes": "KOU1/KOU2 的 AML 只有 `Return(0x64)`；语义未经验证（疑似温控阈值/上限），改动前请先用 iasl 反编译确认，再在实机上观察温度与风扇行为。",
+  "patches": [
+    {
+      "offset": "0x71FFC",
+      "expect": "64",
+      "replace": "5f"
+    }
+  ],
+  "fixups": [
+    "auto"
+  ],
+  "release": false
+}

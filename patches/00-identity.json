@@ -1,0 +1,7 @@
+{
+  "id": "identity",
+  "description": "空补丁：构建结果必须与基线 SHA256 逐字节相同（回归基线 / 管线自检）",
+  "enabled": true,
+  "type": "none",
+  "release": true
+}

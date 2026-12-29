@@ -1,0 +1,20 @@
+{
+  "id": "strings0-banner",
+  "description": "改 strings0 里的一条 POST 横幅文本（压缩模块 → 重新 -lh5- 压缩，必要时搬到自由区）",
+  "enabled": false,
+  "type": "module",
+  "module": "strings0.ROM",
+  "compression": "lh5",
+  "require_same_length": true,
+  "notes": "strings0 是 STRPACK 字符串表，其它模块用**模块内偏移**引用它，所以只能做等长替换；本补丁把 IBM 的 'FOR EVALUATION ONLY. NOT FOR RESALE.' 换成自建版标识，用来验证『压缩模块 → 明文改 → 重压缩 → 回填』整条链路。等长替换保证字符串偏移不变。",
+  "edits": [
+    {
+      "find_hex": "464f52204556414c554154494f4e204f4e4c592e204e4f5420464f5220524553414c452e",
+      "replace_hex": "556e6f6666696369616c20636f6d6d756e697479206275696c6420284172656e61292020"
+    }
+  ],
+  "fixups": [
+    "auto"
+  ],
+  "release": true
+}
