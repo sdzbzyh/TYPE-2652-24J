@@ -29,6 +29,7 @@ IBM ThinkPad **TYPE-2652-24J**（A30/A31 系列）BIOS / EC 固件仓库，包�
 - `docs/BIOS_MOD_GUIDE.md` — 实测固件结构、可改/不可改区域、校验和体系与验证阶梯
 - `docs/RELEASE.md` — 发布镜像里到底有什么（哈希、逐字节差异、上机预期、回滚）
 - `docs/PATCHES.md` — 逐个补丁的原理与复核方法
+- `docs/VERIFICATION.md` — **上机验证阶梯**（危机盘 → 官方空刷 → 自制容器 → 发布镜像）
 - `docs/FLASHING.md` — **刷写与回滚手册**（风险分级 R0–R4、PHLASH16 开关、危机盘重建）
 
 ```bash
