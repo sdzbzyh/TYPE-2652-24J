@@ -255,6 +255,9 @@ MiniPCI 卡工作，需要排查的是 Option ROM 加载、启动设备表与 IR
 | EXEPACK 解包（分析官方小工具用） | `exepack.py` | ✅ 例：`TPCHKS.EXE` 4,260 B → 3,376 B |
 | 标准校验和检查/修正 | `build.py`（`fix_standard_checksum`） | ✅ 已实测算法 |
 | 整片校验假设矩阵 | `checksum_probe.py` | ✅ 可复现地记录已排除项 |
+| Intel 微码容器解析/校验/替换 | `microcode_tool.py` | ✅ 5 条微码全部校验通过；已确认都是社区库最新版 |
+| 开机画面（8bpp BMP）校验/生成/替换 | `bmp_tool.py` + `patches/50-boot-logo.json` | ✅ 生成的图与 `logo9` 结构完全一致；未上机验证 |
+| 发布集/实验集分离 | `build.py --release` | ✅ 只有 `"release": true` 的补丁进发布镜像 |
 
 ### 仍未实现
 

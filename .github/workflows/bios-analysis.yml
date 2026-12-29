@@ -137,6 +137,26 @@ jobs:
           fi
           echo "OK: identity build == official ROM ($got)"
 
+      - name: "11a. 发布集构建 + 差异审计"
+        run: |
+          set -euo pipefail
+          python3 scripts/build.py --release --tag release
+          python3 scripts/module_tool.py verify dist/1EET73WW-release.rom
+          python3 scripts/bcpvpd.py dist/1EET73WW-release.FL1 /tmp/new.bin
+          python3 scripts/bcpvpd.py '$0182000.FL1' /tmp/oem.bin
+          # 允许范围 = 发布集里每个补丁可能触及的字节带（VBIOS 串 / Option ROM 校验字节 /
+          # strings0 整块）。补丁集变了就要同步改这里 —— 这是刻意的"人工确认点"。
+          python3 scripts/diff_report.py /tmp/oem.bin /tmp/new.bin \
+            --only 4EC00-4ED00,60000-60008,778D4-7A400
+
+      - name: "11b. 微码容器校验（update0）+ BMP 结构校验"
+        run: |
+          set -euo pipefail
+          python3 scripts/microcode_tool.py list 'IBM-1EET73WW(1.19).rom'
+          python3 scripts/microcode_tool.py verify 'IBM-1EET73WW(1.19).rom'
+          python3 scripts/bmp_tool.py check blobs/logo9-268x180.bmp
+          python3 scripts/bmp_tool.py check blobs/logo10-272x36.bmp
+
       - name: "12. LH5 编码器闭环自检（27 个压缩模块：解压 → 重压缩 → 再解压）"
         run: python3 scripts/lh5.py --selftest 'IBM-1EET73WW(1.19).rom'
 

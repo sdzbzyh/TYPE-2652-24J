@@ -23,6 +23,9 @@ IBM ThinkPad **TYPE-2652-24J**（A30/A31 系列）BIOS / EC 固件仓库，包�
 - `scripts/checksum_probe.py` — 整片校验假设矩阵与已排除项留档
 - `scripts/updater_extract.py` — 从 `1euj16us.exe` 解出官方刷写引擎和**危机恢复软盘镜像**
 - `scripts/exepack.py` — Microsoft EXEPACK 解包器（分析官方 DOS 工具用）
+- `scripts/diff_report.py` — 逐字节比较两个镜像，并把差异段标注到 BCP 模块上
+- `scripts/microcode_tool.py` — Intel 微码容器（`update0`）解析/校验/替换（2048 B、步长 0x801、U32 和 == 0）
+- `scripts/bmp_tool.py` — 8bpp BMP 校验/生成/转换（开机画面就是 8bpp BMP，纯 Python 无 PIL）
 - `docs/BIOS_MOD_GUIDE.md` — 实测固件结构、可改/不可改区域、校验和体系与验证阶梯
 - `docs/FLASHING.md` — **刷写与回滚手册**（风险分级 R0–R4、PHLASH16 开关、危机盘重建）
 
@@ -34,7 +37,8 @@ python3 scripts/patch_tools.py inspect 'IBM-1EET73WW(1.19).rom'
 
 # round 2：构建自制镜像（identity 构建与官方 ROM 逐字节一致）
 python3 scripts/build.py                     # → dist/1EET73WW-identity.rom + .FL1 + manifest
-python3 scripts/build.py --all                # 全部补丁
+python3 scripts/build.py --release            # 发布集（release:true 的补丁）
+python3 scripts/build.py --all --tag all      # 全部补丁（含实验项）
 python3 scripts/module_tool.py verify dist/1EET73WW-identity.rom
 ```
 
@@ -46,6 +50,8 @@ python3 scripts/module_tool.py verify dist/1EET73WW-identity.rom
 | 未压缩区原地改（ATI VBIOS、`romexec*`、TP-SSDT）+ 校验和修复 | ✅ |
 | 压缩模块**重压缩**（自研 `-lh5-` 编码器） | ✅ 27 个压缩模块闭环，体积 100.1% |
 | 压缩模块改动（原位重压缩优先，放不下再搬移 + 修链） | ✅ `strings0` 横幅补丁**原位**写回（模块表/链未动） |
+| **开机画面替换**（`logo9` = 268×180 8bpp BMP） | ✅ 可构建（重压缩到 1,245 B，原位写回），未上机验证 |
+| **Intel 微码** | ✅ 容器已解析校验；**现役 5 条已是社区库最新版，无需升级** |
 | 官方更新包/危机盘重建 | ✅ `updater_extract.py` |
 | 标准校验和（`[0,0x2000)`，校验字节 `0x1FFF`） | ✅ 已实测，构建时自动检查/修正 |
 | 扩展校验和（`[0x2000,0x7B000)` 32 位累加 = 0） | ⚠️ 假设，`--fix-extended` 可选 |

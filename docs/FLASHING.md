@@ -45,6 +45,38 @@ ls output/updater/floppy/        # 软盘内容（output/ 已在 .gitignore）
 `output/` 不入库，但**任何人都能从仓库里的 `1euj16us.exe` 一行命令重建**，
 所以危机盘不会丢。
 
+### `.FL1` 容器里到底装了什么（实测）
+
+```
+BCPVPD 头（0x52 B）
+  └── Phoenix LZSS 压缩数据
+        └── 镜像 = [0x00000, 0x20000?) … 实际是：
+             0x00000–0x1FFF   FL1 自己的引导块头部变体（与官方 .rom 的该区 5,817 B 不同）
+             0x02000–0x7FFFF   BIOS 主体（与官方 .rom 完全相同）
+             0x80000–0x809B5   2,438 B 附加数据表（"BC..","ZQDS","ZFLPF"，原样复制）
+```
+
+也就是说：**官方 `.FL1` 解压出的镜像 = 8 KB 头部变体 + 512 KB BIOS − 8 KB + 2,438 B 表**，
+总长 526,726 B。
+
+`build.py` 打包 `.FL1` 时因此**只替换 `0x2000` 以上那 512 KB−8 KB**，
+保留原厂 FL1 的 `[0,0x2000)` 与末尾附加表。好处是可以**逐字节证明**我们没多改东西：
+把生成的 `.FL1` 解压后与官方 `.FL1` 解压结果比较，差异段应当**恰好**是补丁本身：
+
+```
+=== 0x4ECF7..0x4ECFF (9 B)   oprom0.ROM   VBIOS 里的 lxibm.ven → type2652j
+=== 0x60004..0x60004 (1 B)   oprom0.ROM   Option ROM 校验字节（重算）
+=== 0x778E7..0x7A3E2 (11004 B) strings0.ROM 重新压缩后的整块数据
+```
+
+复核命令（`scripts/diff_report.py` 会把每段差异标注到所属模块）：
+
+```bash
+python3 scripts/bcpvpd.py dist/1EET73WW-release.FL1 /tmp/new.bin
+python3 scripts/bcpvpd.py '$0182000.FL1' /tmp/oem.bin
+python3 scripts/diff_report.py /tmp/oem.bin /tmp/new.bin
+```
+
 ---
 
 ## 1. Phlash16 的开关（从二进制字符串里读出来的事实）
@@ -206,6 +238,7 @@ python3 scripts/updater_extract.py 1euj16us.exe output/updater
 python3 scripts/build.py --enable <patches> --all        # 生成 dist/ 与 manifest
 python3 scripts/module_tool.py verify dist/1EET73WW-*.rom # 链覆盖 35/35、全部解压 OK
 python3 scripts/bcpvpd.py dist/1EET73WW-*.FL1 /tmp/x.bin  # 容器能回读
+python3 scripts/diff_report.py /tmp/oem.bin /tmp/x.bin   # 差异段恰好是补丁
 python3 scripts/patch_tools.py inspect dist/1EET73WW-*.rom # 结构巡检
 ```
 

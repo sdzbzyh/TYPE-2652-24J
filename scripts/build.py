@@ -192,9 +192,18 @@ def apply_module_patch(image: bytes, patch: dict) -> tuple[bytes, dict]:
     if mod is None:
         raise SystemExit(f"[{patch['id']}] 未找到模块 {patch['module']}；"
                          f"可用: {', '.join(m['unique_name'] for m in mods)}")
-    plain = bytearray(plaintext_of(image, mod))
-    edits_log = []
-    for edit in patch.get("edits", []):
+    if "replace_with_file" in patch:
+        src = Path(patch["replace_with_file"])
+        if not src.is_file():
+            raise SystemExit(f"[{patch['id']}] 找不到替换文件 {src}（先跑 "
+                             f"python3 scripts/bmp_tool.py gen {src} ... 或用 fetch 脚本取）")
+        plain = bytearray(src.read_bytes())
+        edits_log = [{"replace_whole_plaintext": str(src), "size": len(plain),
+                      "sha256": sha256(bytes(plain))}]
+    else:
+        plain = bytearray(plaintext_of(image, mod))
+        edits_log = []
+    for edit in ([] if "replace_with_file" in patch else patch.get("edits", [])):
         if "find_hex" in edit:
             needle = bytes.fromhex(edit["find_hex"])
             repl = bytes.fromhex(edit["replace_hex"])
@@ -232,7 +241,9 @@ def main() -> int:
                     help="修正扩展校验和（把差额补进 EXTD 数值字段，属于未验证的假设）")
     ap.add_argument("--no-fl1", action="store_true")
     ap.add_argument("--enable", action="append", default=[], help="只启用指定 id（可多次）")
-    ap.add_argument("--all", action="store_true", help="启用所有补丁（含 enabled=false 的实验项）")
+    ap.add_argument("--all", action="store_true", help="启用所有补丁（含实验项）")
+    ap.add_argument("--release", action="store_true",
+                    help="只构建 patch 里标了 \"release\": true 的补丁（发布集）")
     ap.add_argument("--tag", default=None, help="构建名，默认按启用的补丁自动生成")
     args = ap.parse_args()
 
@@ -257,7 +268,10 @@ def main() -> int:
 
     selected = []
     for p in patches:
-        if args.all:
+        if args.release:
+            if p.get("release"):
+                selected.append(p)
+        elif args.all:
             selected.append(p)
         elif args.enable:
             if p["id"] in args.enable:
@@ -355,6 +369,8 @@ def main() -> int:
             header = header_src.read_bytes()
             trailer = b""
             trailer_note = None
+            fl1_image = image
+            boot_note = "整片用本仓库构建的镜像（未取原厂 FL1 的 0~0x2000 区）"
             try:
                 from bcpvpd import unpack_fl1
 
@@ -363,11 +379,20 @@ def main() -> int:
                     trailer = ref_image[TARGET_SIZE:]
                     trailer_note = (
                         f"沿用原厂 FL1 解压后 0x80000 之后的 {len(trailer)} B 附加数据表"
-                        "（ZQDS/ZFLPF 等，内容未验证是否随镜像变化）"
+                        "（ZQDS/ZFLPF 等，原样复制）"
                     )
+                # 原厂 FL1 解压镜像与官方 ROM 只差 [0,0x2000) 这一块（5817 B）：
+                # 那是 FL1 自己的引导块头部变体。因此 FL1 里沿用原厂那 8 KB，
+                # 只把 0x2000 以上换成我们构建的镜像 —— 这样生成的 FL1 与原厂 FL1
+                # 的差异**恰好等于**补丁本身，不多改一个字节。
+                if len(ref_image) >= HEADER_CHK_RANGE[1]:
+                    fl1_image = ref_image[:HEADER_CHK_RANGE[1]] + image[HEADER_CHK_RANGE[1]:]
+                    boot_note = ("沿用原厂 FL1 的 [0,0x2000) 引导块区，"
+                                 "0x2000 以上用构建镜像（与原厂 FL1 的差异恰好等于补丁）")
             except Exception as exc:  # noqa: BLE001
                 trailer_note = f"附加表提取失败: {exc}"
-            container, meta = pack_fl1(image + trailer, header[:0x52])
+            container, meta = pack_fl1(fl1_image + trailer, header[:0x52])
+            meta["boot_block_note"] = boot_note
             meta["trailer_bytes"] = len(trailer)
             meta["trailer_note"] = trailer_note
             fl1_path = out_dir / f"1EET73WW-{tag}.FL1"

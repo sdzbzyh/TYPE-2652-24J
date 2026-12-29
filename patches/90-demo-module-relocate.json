@@ -1,9 +1,0 @@
-{
-  "id": "demo-module-relocate",
-  "description": "把 display0.ROM 以未压缩形式重放到自由区（内容不变），验证 module 流程与 previous 链修复",
-  "enabled": false,
-  "type": "module",
-  "module": "display0.ROM",
-  "edits": [],
-  "notes": "这是模块级改动的骨架：真正要改 BIOSCODE/STRINGS 时，在这里加 edits。注意模块级改动会改变整片镜像，而整片校验算法(EXTD/CKSM)尚未解出。"
-}

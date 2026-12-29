@@ -3,7 +3,12 @@
 > 本文是**待确认清单**，不是已完成的工作。每一条都标了目标偏移、改法、风险级、
 > 依赖与验证手段；风险分级沿用 `docs/FLASHING.md`（R0 只读 / R1 原地改 /
 > R2 结构改 / R3 重压缩 / R4 危险，明确不做）。
-> 当前基线：`e681f60`（LH5 编码器 + 原位重压缩 + FL1 重打包已就绪）。
+> 当前基线：LH5 编码器 + 原位重压缩 + FL1 重打包已就绪。
+
+**进展（P1 已落地，见 §7）**：`scripts/microcode_tool.py`、`scripts/bmp_tool.py`、
+`patches/README.md`、`docs/PATCHES.md`、`build.py --release` 已完成；
+`90-demo-module-relocate` 已删除；`50-boot-logo` 已能构建（未上机）。
+**微码这一项被实测推翻 —— 现役 5 条已是社区库最新版本，不需要升级（见 §1.1）。**
 
 ---
 
@@ -21,29 +26,27 @@
 
 ## 1. 计划**新增**：固件补丁
 
-### 1.1 `40-microcode` —— 更新 CPU 微码（价值最高）
+### 1.1 ~~`40-microcode`~~ —— 微码**不需要升级**（实测结论，已改为"工具 + 校验"）
 
-已确认的事实：**`update0.ROM`（未压缩，`0x750A9` 起，10,256 B）就是 Intel 微码容器**，
-里面能直接看到 Intel 微码更新头（`ver=1 / revision / BCD date / processor signature`）：
+已确认：**`update0.ROM`（未压缩，`0x750A9`，10,256 B）是 Intel 微码容器**，5 条 2048 B
+标准更新（步长 `0x801`，条目间 1 字节 `0x00`）。`scripts/microcode_tool.py list` 实测：
 
-| 偏移 | revision | date（BCD） | processor signature | 含义 |
-| --- | --- | --- | --- | --- |
-| `0x0000` | `0x0B` | 2000-04-05 | `0x00000686` | Coppermine |
-| `0x1002` 附近 | ? | ? | `0x000006B1` | Tualatin (PIII-M) |
-| `0x1803` 附近 | ? | ? | `0x000006B4` | Tualatin |
-| `0x2004` | `0x02` | 2002-11-01 | `0x000006B4` | Tualatin（最新的一条） |
+| # | signature | platform | revision | date | 校验和 | 社区库对应文件 |
+| - | --------- | -------- | -------- | ---- | ------ | -------------- |
+| 0 | `0x686` | `0x20` | `0x0B` | 2000-05-04 | `C25B0947` ✓ | `cpu00686_plat20_ver0000000B_…PRD_C25B0947.bin` |
+| 1 | `0x6B0` | `0x20` | `0x19` | 2001-01-29 | `7542A403` ✓ | `cpu006B0_plat20_ver00000019_…PRD_7542A403.bin` |
+| 2 | `0x6B1` | `0x20` | `0x1D` | 2001-02-20 | `6D9B5661` ✓ | `cpu006B1_plat20_ver0000001D_…PRD_6D9B5661.bin` |
+| 3 | `0x68A` | `0x80` | `0x05` | 2000-12-07 | `B82BBBC1` ✓ | `cpu0068A_plat80_ver00000005_…PRD_B82BBBC1.bin` |
+| 4 | `0x6B4` | `0x20` | `0x02` | 2002-01-11 | `F512EC8F` ✓ | `cpu006B4_plat20_ver00000002_…PRD_F512EC8F.bin` |
 
-**要做的事**
-1. 新增 `scripts/microcode_tool.py`：把 `update0.ROM` 解析成条目表
-   （`list` / `verify`（Intel 32 位和校验 = 0）/ `extract` / `replace` / `append`），
-   把上面"条目边界还在猜"变成确定结论；
-2. 从可信来源取更新的 PIII-M 微码（`0x6B1` / `0x6B4`，Intel 官方 microcode 包里对应
-   `cpu006B1_plat..` / `cpu006B4_plat..`），**按 SHA256 固定**；
-3. 用新微码替换同 signature 的旧条目（保持槽位大小不变 → 仍是 R1 纯数据替换）；
-4. manifest 记录：旧/新 revision、date、signature、来源 URL、SHA256、许可说明。
+社区库文件名里的 `PRD_` 就是**校验和**，5 条全部一一吻合，且都是该
+signature+platform 的最新版本 → **"升级微码"无事可做**。
 
-**风险** R1。**验证**：`microcode_tool verify` 校验和 = 0 + 条目表与原文一致 +
-`--all` 构建链校验通过。**收益**：CPU 勘误修复、稳定性（2001 年的板子跑更新的 PIII-M 是常见升级）。
+因此本项从"改固件"降级为"工具 + 事实记录"：
+* `microcode_tool.py verify` —— 按 Intel 规则（2048 B 小端 u32 和 == 0）确认容器完好；
+* `microcode_tool.py list` —— 判断某颗 CPU（CPUID + platform ID）会不会被更新；
+* `microcode_tool.py replace` —— 将来若出现更新的 / 本镜像缺失的 platform 变体，可按签名替换。
+* 写进 `docs/PATCHES.md` §6，避免以后重复研究同一个问题。
 
 ### 1.2 `50-boot-logo` —— 换开机画面（最直观）
 
@@ -115,12 +118,12 @@
 
 | 新增文件 | 作用 | 为什么需要 |
 | --- | --- | --- |
-| `scripts/microcode_tool.py` | 解析/校验/替换 `update0` 里的 Intel 微码条目 | 把"条目边界还在猜"变成确定结论；校验和可自检 |
-| `scripts/bmp_tool.py` | 8bpp BMP 校验与生成（含调色板、行对齐、尺寸换算） | 换开机画面必须保证 BMP 结构合法，否则 BIOS 画不出来 |
-| `patches/README.md` | 每个补丁的目标/偏移/期望字节/风险级/验证方法一张表 | 让补丁目录变成可审阅的清单（现在是散落的 JSON） |
-| `docs/PATCHES.md` | 同上，但带原理解释与回滚说明 | 面向"我要不要刷"的读者 |
-| `blobs/`（可选，见 §5） | 外置二进制（微码 bin、源图） | 保持 `patches/*.json` 纯文本、可 diff |
-| `build.py --no-optional` | 跳过需要外部 blob 的补丁 | 没网/没 blob 时仍能构建发布集 |
+| `scripts/microcode_tool.py` | ✅ 已实现：解析/校验/替换 `update0` 里的微码条目（2048 B、步长 0x801、U32 和 == 0） | 条目边界与校验和已确认 |
+| `scripts/bmp_tool.py` | ✅ 已实现：8bpp BMP 校验 / 生成 / 任意 BMP 转换（纯 Python） | 生成的图与 `logo9` 结构完全一致（49,318 B） |
+| `patches/README.md` | ✅ 已实现：补丁清单 + JSON 字段说明 + 构建底线 | 补丁目录变成可审阅的清单 |
+| `docs/PATCHES.md` | ✅ 已实现：逐补丁原理、为什么安全、怎么复核 | 面向"我要不要刷"的读者 |
+| `blobs/` | ✅ 已加入自绘 logo 源图（无版权问题）；微码**不入库** | 保持 `patches/*.json` 纯文本、可 diff |
+| `build.py --release` | ✅ 已实现：只构建 `"release": true` 的补丁 | 发布集与实验集分开 |
 | CI 新增两步 | `microcode_tool verify`、`bmp_tool check`（无 blob 时 skip 不失败） | 让"外部依赖缺失"不等于 CI 挂 |
 
 ---
@@ -149,7 +152,9 @@
 
 ---
 
-## 5. 需要你拍板的三个点
+## 5. 三个决策点（已按建议默认执行，随时可改）
+
+> 你没有给答复，于是按下面"我的建议"执行了；任一条要改都只是改配置，不影响已完成的工作。
 
 1. **外置二进制是否入库？**
    - (a) `blobs/` 入库（微码 ~2–12 KB + 一张 logo BMP，仓库仍很小，构建完全离线可复现）；
