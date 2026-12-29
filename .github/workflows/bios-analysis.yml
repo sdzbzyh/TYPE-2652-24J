@@ -137,6 +137,9 @@ jobs:
           fi
           echo "OK: identity build == official ROM ($got)"
 
+      - name: "10b. 结构自检（tests/test_pipeline.py）"
+        run: python3 tests/test_pipeline.py
+
       - name: "11a. 发布集构建 + 差异审计"
         run: |
           set -euo pipefail

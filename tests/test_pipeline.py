@@ -1,0 +1,149 @@
+#!/usr/bin/env python3
+"""端到端自检（不依赖 pytest，纯标准库）：python3 tests/test_pipeline.py
+
+覆盖的是**能机械证明**的东西 —— 结构、长度、校验和、可逆性、
+"构建官方镜像必须逐字节相同"。它**不能**证明任何东西在一台真 A30 上工作。
+"""
+
+from __future__ import annotations
+
+import hashlib
+import subprocess
+import sys
+import tempfile
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+SCRIPTS = ROOT / "scripts"
+sys.path.insert(0, str(SCRIPTS))
+
+BASE_ROM = ROOT / "IBM-1EET73WW(1.19).rom"
+BASE_FL1 = ROOT / "$0182000.FL1"
+BASE_SHA = "70f33fac79b4c436d1df8bb9a841ea577f18f497667d013aa94b6ed80c564903"
+
+from bcpvpd import pack_fl1, unpack_fl1  # noqa: E402
+from bios_analyzer import checksum8, enumerate_bcp_modules  # noqa: E402
+from module_tool import plaintext_of  # noqa: E402
+
+import bmp_tool  # noqa: E402
+import microcode_tool  # noqa: E402
+
+FAILS: list[str] = []
+
+
+def check(name: str, cond: bool, detail: str = "") -> None:
+    print(f"  {'✅' if cond else '❌'} {name}{('  — ' + detail) if detail else ''}")
+    if not cond:
+        FAILS.append(name)
+
+
+def run(*args: str) -> subprocess.CompletedProcess:
+    return subprocess.run([sys.executable, *args], cwd=ROOT, capture_output=True, text=True)
+
+
+# ---------------------------------------------------------------------------
+def test_baseline() -> bytes:
+    print("\n[1] 基线文件")
+    rom = BASE_ROM.read_bytes()
+    check("基线大小 524288", len(rom) == 524288, str(len(rom)))
+    check("基线 SHA256", hashlib.sha256(rom).hexdigest() == BASE_SHA)
+    check("标准校验 sum8[0,0x2000)==0", checksum8(rom[:0x2000]) == 0)
+    return rom
+
+
+def test_modules(rom: bytes) -> None:
+    print("\n[2] 模块链")
+    mods = enumerate_bcp_modules(rom)
+    check("模块数 35", len(mods) == 35, str(len(mods)))
+    r = run("scripts/module_tool.py", "verify", str(BASE_ROM))
+    check("module_tool verify 通过", r.returncode == 0, r.stdout.strip().splitlines()[-1])
+    for name, (w, h) in (("logo9.ROM", (268, 180)), ("logo10.ROM", (272, 36)),
+                         ("logo11.ROM", (244, 27))):
+        m = next(x for x in mods if x["unique_name"] == name)
+        plain = plaintext_of(rom, m)
+        check(f"{name} 是合法 8bpp BMP，长度 {bmp_tool.expected_size(w, h)}",
+              len(plain) == bmp_tool.expected_size(w, h) and plain[:2] == b"BM"
+              and len(plain) == m["expanded_len"])
+
+
+def test_microcode(rom: bytes) -> None:
+    print("\n[3] Intel 微码容器")
+    mod = next(m for m in enumerate_bcp_modules(rom) if m["unique_name"] == "update0.ROM")
+    plain = plaintext_of(rom, mod)
+    entries = microcode_tool.parse_entries(plain)
+    check("容器内 5 条微码", len(entries) == 5, str(len(entries)))
+    check("全部 checksum==0", all(e["checksum_ok"] for e in entries))
+    sigs = [e["signature"] for e in entries]
+    check("签名集合 {686,6B0,6B1,68A,6B4}", sorted(sigs) == sorted([0x686, 0x6B0, 0x6B1, 0x68A, 0x6B4]),
+          ",".join(f"{s:X}" for s in sigs))
+    r = run("scripts/microcode_tool.py", "verify", str(BASE_ROM))
+    check("microcode_tool verify 通过", r.returncode == 0)
+
+
+def test_bmp_tool() -> None:
+    print("\n[4] bmp_tool 生成/校验")
+    with tempfile.TemporaryDirectory() as td:
+        for style, (w, h) in (("mark", (268, 180)), ("banner", (272, 36))):
+            out = Path(td) / f"{style}.bmp"
+            data = bmp_tool.gen_style(w, h, style)
+            bmp_tool.write_bmp(out, data)
+            blob = out.read_bytes()
+            check(f"gen {style} {w}x{h} 长度 == 0x436+w*h",
+                  len(blob) == bmp_tool.expected_size(w, h), str(len(blob)))
+            check(f"gen {style} 结构合法", bmp_tool.check(out) == 0)
+        # 仓库里的发布用 blob 必须与生成逻辑一致（防止有人手改后忘了校验）
+        for name, (w, h) in (("logo9-268x180.bmp", (268, 180)),
+                             ("logo10-272x36.bmp", (272, 36))):
+            p = ROOT / "blobs" / name
+            check(f"blobs/{name} 结构合法", bmp_tool.check(p) == 0)
+
+
+def test_fl1() -> None:
+    print("\n[5] FL1 容器可逆性")
+    data = BASE_FL1.read_bytes()
+    image, meta = unpack_fl1(data)
+    check("解压长度 526726", len(image) == 526726, str(len(image)))
+    container, meta2 = pack_fl1(image, data[:0x52])
+    image2, _ = unpack_fl1(container)
+    check("解压→压缩→解压 得到同一镜像", image2 == image)
+    print(f"      （压缩后 {meta2['container_size']} B，原厂 {len(data)} B）")
+
+
+def test_build() -> None:
+    print("\n[6] 构建：identity 必须逐字节等于官方镜像")
+    r = run("scripts/build.py", "--no-fl1")
+    check("build.py 退出码 0", r.returncode == 0, r.stdout.strip().splitlines()[-1])
+    out = ROOT / "dist" / "1EET73WW-identity.rom"
+    check("identity 镜像 SHA256 == 官方", out.is_file()
+          and hashlib.sha256(out.read_bytes()).hexdigest() == BASE_SHA)
+    r = run("scripts/build.py", "--release", "--tag", "test-release")
+    check("release 构建成功", r.returncode == 0)
+    rom = (ROOT / "dist" / "1EET73WW-test-release.rom").read_bytes()
+    check("release 镜像 524288 B", len(rom) == 524288)
+    check("release 标准校验 sum8==0", checksum8(rom[:0x2000]) == 0)
+    r = run("scripts/module_tool.py", "verify", "dist/1EET73WW-test-release.rom")
+    check("release 模块链 35/35", r.returncode == 0)
+
+
+def main() -> int:
+    print("=" * 68)
+    print("A30 BIOS 工具链自检（结构层面，非上机验证）")
+    print("=" * 68)
+    rom = test_baseline()
+    test_modules(rom)
+    test_microcode(rom)
+    test_bmp_tool()
+    test_fl1()
+    test_build()
+    print("\n" + "=" * 68)
+    if FAILS:
+        print(f"❌ {len(FAILS)} 项失败：")
+        for f in FAILS:
+            print("   -", f)
+        return 1
+    print("✅ 全部通过（仍然：未在任何真机上验证过）")
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

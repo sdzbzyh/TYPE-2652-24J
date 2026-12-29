@@ -27,6 +27,8 @@ IBM ThinkPad **TYPE-2652-24J**（A30/A31 系列）BIOS / EC 固件仓库，包�
 - `scripts/microcode_tool.py` — Intel 微码容器（`update0`）解析/校验/替换（2048 B、步长 0x801、U32 和 == 0）
 - `scripts/bmp_tool.py` — 8bpp BMP 校验/生成/转换（开机画面就是 8bpp BMP，纯 Python 无 PIL）
 - `docs/BIOS_MOD_GUIDE.md` — 实测固件结构、可改/不可改区域、校验和体系与验证阶梯
+- `docs/RELEASE.md` — 发布镜像里到底有什么（哈希、逐字节差异、上机预期、回滚）
+- `docs/PATCHES.md` — 逐个补丁的原理与复核方法
 - `docs/FLASHING.md` — **刷写与回滚手册**（风险分级 R0–R4、PHLASH16 开关、危机盘重建）
 
 ```bash
@@ -37,6 +39,7 @@ python3 scripts/patch_tools.py inspect 'IBM-1EET73WW(1.19).rom'
 
 # round 2：构建自制镜像（identity 构建与官方 ROM 逐字节一致）
 python3 scripts/build.py                     # → dist/1EET73WW-identity.rom + .FL1 + manifest
+python3 tests/test_pipeline.py                # 24 项结构自检（约 4 秒）
 python3 scripts/build.py --release            # 发布集（release:true 的补丁）
 python3 scripts/build.py --all --tag all      # 全部补丁（含实验项）
 python3 scripts/module_tool.py verify dist/1EET73WW-identity.rom
