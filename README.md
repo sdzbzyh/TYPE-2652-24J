@@ -1,6 +1,11 @@
 # TYPE-2652-24J
 
-IBM ThinkPad **TYPE-2652-24J**（A30/A31 系列）BIOS / EC 固件仓库，包含原厂固件镜像与只读分析/提取工具。
+> **只想快速接手？** 读 [`docs/STATE.md`](docs/STATE.md)：当前到哪一步、
+> 什么已验证、什么还没有、下一步做什么。
+
+
+IBM ThinkPad **TYPE-2652-24J**（A30/A31 系列）BIOS / EC 固件仓库：**纯 Python 的解包 → 审计 → 打补丁 → 可复现构建**工具链，附原厂固件镜像与逐补丁验证记录。
+> 当前状态、已验证/未验证边界、下一步：**`docs/STATE.md`**。
 
 ## 原始文件（保持未改动）
 
@@ -25,12 +30,14 @@ IBM ThinkPad **TYPE-2652-24J**（A30/A31 系列）BIOS / EC 固件仓库，包�
 - `scripts/exepack.py` — Microsoft EXEPACK 解包器（分析官方 DOS 工具用）
 - `scripts/diff_report.py` — 逐字节比较两个镜像，并把差异段标注到 BCP 模块上
 - `scripts/microcode_tool.py` — Intel 微码容器（`update0`）解析/校验/替换（2048 B、步长 0x801、U32 和 == 0）
+- `scripts/inject_module.py` — 往空闲区注入新 BCP 模块并挂链（P1 注入实验）
 - `scripts/mk_test_oprom.py` — 生成 2 KB 测试选项 ROM（证明"注入的 ROM 会不会被执行"）
 - `scripts/boot_env_report.py` — USB / PXE / 启动设备清单的硬事实报告（能不能现代启动）
 - `scripts/bmp_tool.py` — 8bpp BMP 校验/生成/转换（开机画面就是 8bpp BMP，纯 Python 无 PIL）
 - `docs/BIOS_MOD_GUIDE.md` — 实测固件结构、可改/不可改区域、校验和体系与验证阶梯
 - `docs/RELEASE.md` — 发布镜像里到底有什么（哈希、逐字节差异、上机预期、回滚）
 - `docs/PATCHES.md` — 逐个补丁的原理与复核方法
+- `docs/STATE.md` — **仓库当前状态 / 从这里继续（唯一入口）**
 - `docs/BIG_CHIP_PLAN.md` — 有编程器 / 可换大容量芯片之后：能做什么、值得做什么
 - `docs/MODERN_BOOT.md` — 现代 U 盘 / 网络 / 设置项三大问题的可行性评估（含证据与做法）
 - `docs/VERIFICATION.md` — **上机验证阶梯**（危机盘 → 官方空刷 → 自制容器 → 发布镜像）
@@ -44,7 +51,7 @@ python3 scripts/patch_tools.py inspect 'IBM-1EET73WW(1.19).rom'
 
 # round 2：构建自制镜像（identity 构建与官方 ROM 逐字节一致）
 python3 scripts/build.py                     # → dist/1EET73WW-identity.rom + .FL1 + manifest
-python3 tests/test_pipeline.py                # 24 项结构自检（约 4 秒）
+python3 tests/test_pipeline.py                # 45 项结构自检（约 4 秒）
 python3 scripts/build.py --release            # 发布集（release:true 的补丁）
 python3 scripts/build.py --all --tag all      # 全部补丁（含实验项）
 python3 scripts/module_tool.py verify dist/1EET73WW-identity.rom

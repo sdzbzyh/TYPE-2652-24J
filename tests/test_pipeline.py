@@ -120,6 +120,39 @@ def test_test_oprom() -> None:
         check("blobs/test-oprom-2k.bin 与生成器一致", blob.read_bytes() == rom)
 
 
+def test_inject(rom: bytes) -> None:
+    print("\n[4c] 模块注入（P1 实验路径）")
+    import inject_module
+
+    blob = Path("blobs/test-oprom-2k.bin").read_bytes()
+    mods = enumerate_bcp_modules(rom)
+    free = inject_module.find_free(rom, len(blob), mods)
+    check("找到空闲区（默认 0x2000）", free == 0x2000, hex(free) if free else "None")
+    check("空闲区确实是擦除态 0xFF", rom[free:free + 32] == b"\xFF" * 32)
+
+    new, meta = inject_module.inject(rom, blob)
+    check("镜像长度不变", len(new) == len(rom))
+    check("模块数 35 → 36", (meta["modules_before"], meta["modules_after"]) == (35, 36))
+    check("链 2 条且全部可遍历", meta["chains"] == 2
+          and meta["reachable"] == meta["modules_after"] == 36)
+    check("previous 没有指向不存在的模块", meta["broken_prev"] == [])
+    check("标准校验 sum8 == 0", meta["standard_checksum"] == 0)
+    check("扩展校验 sum32 == 0", meta["extended_checksum"] == 0)
+    check("新模块头签名正确", new[free + 4:free + 7] == b"\x0011")
+    check("新模块明文 == 注入的 blob", new[free + 27:free + 27 + len(blob)] == blob)
+    # 其余字节只应改：新模块区 + 原链首的 previous + EXTD
+    allowed = [(free, free + 27 + len(blob)), (0x16505, 0x16506), (0x691C4, 0x691C8)]
+    stray = [i for i in range(len(rom)) if rom[i] != new[i]
+             and not any(lo <= i < hi for lo, hi in allowed)]
+    check("差异只在预期位置", not stray, f"{len(stray)} 处意外差异")
+    # 重叠必须被拒绝
+    try:
+        inject_module.inject(rom, blob, at=0x4EBEA)
+        check("重叠注入应被拒绝", False)
+    except SystemExit:
+        check("重叠注入被拒绝", True)
+
+
 def test_fl1() -> None:
     print("\n[5] FL1 容器可逆性")
     data = BASE_FL1.read_bytes()
@@ -159,6 +192,7 @@ def main() -> int:
     test_microcode(rom)
     test_bmp_tool()
     test_test_oprom()
+    test_inject(rom)
     test_fl1()
     test_build()
     print("\n" + "=" * 68)

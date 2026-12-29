@@ -114,12 +114,14 @@ def encode_payload(new_plain: bytes, compression: str) -> tuple[bytes, int]:
     raise ValueError(f"未知压缩方式 {compression}（可用 lh5 / none）")
 
 
-def verify(image: bytes, verbose: bool = True) -> dict:
+def verify(image: bytes, verbose: bool = True, expect_modules: int | None = None) -> dict:
+    """校验模块链。``expect_modules`` 为空时只报告数量，不做"必须等于 35"的断言
+    （注入实验会让模块数变化）。"""
     mods = enumerate_bcp_modules(image)
     starts = {m["offset"] for m in mods}
     problems: list[str] = []
-    if len(mods) != 35:
-        problems.append(f"模块数 {len(mods)} != 35")
+    if expect_modules is not None and len(mods) != expect_modules:
+        problems.append(f"模块数 {len(mods)} != 期望 {expect_modules}")
     heads = [m["name"] for m in mods if int(m["prev_module"], 16) == 0]
     for m in mods:
         prev = int(m["prev_module"], 16)

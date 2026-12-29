@@ -151,7 +151,7 @@ FWH 相关 decode 使能位）。这些是 **boot block 在复位后最早几毫
 
 ---
 
-## 5. 第一步实验：2 KB 测试选项 ROM（已经做好了）
+## 5. 第一步实验：2 KB 测试选项 ROM（工具已就绪，等一次刷写）
 
 ```bash
 python3 scripts/mk_test_oprom.py blobs/test-oprom-2k.bin
@@ -160,6 +160,18 @@ python3 scripts/mk_test_oprom.py blobs/test-oprom-2k.bin
 
 它只做两件事：用 `INT 10h` 在屏幕打印 `A30 INJECT OK`，然后正常返回。
 **屏幕上出现这行字 = 注入路径通了**；没出现 = 没被扫描（不是崩溃，因为代码没跑）。
+
+**位置 b（新增模块条目）现在有现成实现**：
+
+```bash
+python3 scripts/inject_module.py 'IBM-1EET73WW(1.19).rom' blobs/test-oprom-2k.bin \
+    -o dist/inject-test.rom --type R --chain
+# 或走构建器：python3 scripts/build.py --enable inject-test-oprom --tag inject --no-fl1
+```
+
+它会把 2 KB ROM 放在 `0x2000`（链首），把原链首 `bioscode3.ROM` 的 `previous`
+指向新模块，并自动补回 `sum8` / `sum32`。实测差异只有三段：
+`0x2000..0x281A`（新模块）、`0x16505`（bioscode3 的 previous 字节）、`0x691C4`（EXTD）。
 
 三种注入位置，按"敢试程度"排序：
 
@@ -203,6 +215,7 @@ python3 scripts/mk_test_oprom.py blobs/test-oprom-2k.bin
 | --- | --- | --- | --- |
 | **P0** | 读原片 3 份 dump + 记录芯片 ID/型号 | 编程器 | 三份 SHA256 一致 |
 | **P1** | 注入 2 KB 测试 ROM（位置 a → b） | P0 | 屏幕出现 `A30 INJECT OK` |
+| — | ✅ **工具已实现**：`scripts/inject_module.py` + `patches/60-inject-test-oprom.json`，生成的镜像 36 个模块、链 2 条可遍历、两处校验和 0 | 仓库内即可 | `python3 scripts/build.py --enable inject-test-oprom --tag inject` |
 | **P2** | 注入 Plop（40 KB）→ 固件级 USB 启动 | P1 成功 | 能从 U 盘启动 |
 | **P3** | 按需注入 xTIDE / iPXE | P1 成功 | 大硬盘可识别 / HTTP 启动 |
 | **P4** | 换 8 Mbit + 改 decode + A/B 双镜像 | P0 + 会改 boot block | A 挂了能从 B 启动 |

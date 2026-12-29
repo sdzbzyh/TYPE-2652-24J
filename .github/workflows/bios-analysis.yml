@@ -163,6 +163,16 @@ jobs:
           python3 scripts/bmp_tool.py check blobs/logo9-268x180.bmp
           python3 scripts/bmp_tool.py check blobs/logo10-272x36.bmp
 
+      - name: "11d. 模块注入实验镜像（P1）"
+        run: |
+          set -euo pipefail
+          python3 scripts/mk_test_oprom.py blobs/test-oprom-2k.bin
+          python3 scripts/inject_module.py 'IBM-1EET73WW(1.19).rom' \
+            blobs/test-oprom-2k.bin --dry-run
+          python3 scripts/build.py --enable inject-test-oprom --tag inject --no-fl1
+          python3 scripts/module_tool.py verify dist/1EET73WW-inject.rom
+          python3 scripts/diff_report.py 'IBM-1EET73WW(1.19).rom' dist/1EET73WW-inject.rom | head -20
+
       - name: "12. LH5 编码器闭环自检（27 个压缩模块：解压 → 重压缩 → 再解压）"
         run: python3 scripts/lh5.py --selftest 'IBM-1EET73WW(1.19).rom'
 

@@ -74,6 +74,7 @@ HEADER_CHK_RANGE = (0x0000, 0x2000)
 HEADER_CHK_BYTE = 0x1FFF
 EXT_CHK_RANGE = (0x2000, 0x7B000)
 EXTD_VALUE_OFF = 0x691C4
+from inject_module import inject as inject_module  # noqa: E402
 from module_tool import plaintext_of, replace_module, verify  # noqa: E402
 from patch_tools import ACPI_SIGS, find_oproms, locate_offset  # noqa: E402
 
@@ -318,6 +319,20 @@ def main() -> int:
             image, meta = apply_module_patch(image, p)
             applied.append({"id": p["id"], "type": kind, "description": p.get("description"),
                             "module_meta": meta, "notes": p.get("notes")})
+        elif kind == "inject":
+            blob_path = Path(p["blob"])
+            if not blob_path.is_file():
+                raise SystemExit(f"[{p['id']}] 找不到要注入的文件 {blob_path}")
+            image, meta = inject_module(
+                image, blob_path.read_bytes(),
+                type_char=p.get("module_type", "R"),
+                module_id=p.get("module_id"),
+                at=int(p["at"], 0) if p.get("at") else None,
+                load_segment=int(p.get("load_segment", "0x0"), 0),
+                load_offset=int(p.get("load_offset", "0x0"), 0),
+                chain=p.get("chain", True))
+            applied.append({"id": p["id"], "type": kind, "description": p.get("description"),
+                            "inject_meta": meta, "notes": p.get("notes")})
         else:
             applied.append({"id": p["id"], "type": "none", "description": p.get("description")})
 
@@ -353,7 +368,9 @@ def main() -> int:
     rom_path.write_bytes(image)
 
     # ---- 验证 ----
-    ver = verify(image, verbose=True)
+    base_count = len(enumerate_bcp_modules(base))
+    extra = sum(1 for a in applied if a.get("type") == "inject")
+    ver = verify(image, verbose=True, expect_modules=base_count + extra)
     mods_after = enumerate_bcp_modules(image)
     mods_before = enumerate_bcp_modules(base)
     before_plain = {}
