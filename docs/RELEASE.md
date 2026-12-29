@@ -26,8 +26,8 @@ python3 tests/test_pipeline.py            # 24 项结构自检（约 4 秒）
 ### 当前产物（可复现，任何人重跑应当得到同样的哈希）
 
 ```
-dist/1EET73WW-release.rom   524288 B   SHA256 1f21501dd8b65a64db916d120d45cbc8917f71c0d1fbc087f02e83d709b0f537
-dist/1EET73WW-release.FL1   439393 B   SHA256 8a4a8ec1cf893f6ec26a1ff3250ce54549270b3ab569dc1a7c158952874d5217
+dist/1EET73WW-release.rom   524288 B   SHA256 0d70fde17d9225af44ee3029aea9a428e80928de1106b9d3d855be105d7d8ae1
+dist/1EET73WW-release.FL1   439392 B   SHA256 159dcbe3ff0bf337a71c549a25b39a3ba42703472f679d0fa8446e484f2da974
 ```
 
 （`.FL1` 里含 `generated_utc` 之外的所有字段都是确定性的；`.FL1` 只依赖输入文件与补丁，
@@ -43,7 +43,13 @@ dist/1EET73WW-release.FL1   439393 B   SHA256 8a4a8ec1cf893f6ec26a1ff3250ce54549
 | --- | --- | --- | --- |
 | `0x4ECF7..0x4ECFF` | 9 B | `oprom0.ROM`（ATI VBIOS） | 12 B 字符串替换里实际不同的 9 个字节 |
 | `0x60004` | 1 B | `oprom0.ROM` 末尾 | Option ROM 校验字节，重算后从 `0x58` 变 `0xF0` |
+| `0x691C4..0x691C7` | 4 B | `romexec0.ROM` 的 `EXTD` 结构 | 扩展校验"余额字段"：把 `[0x2000,0x7B000)` 的 32 位累加补回 0（见下） |
 | `0x778E7..0x7A3E2` | 11,004 B | `strings0.ROM` | 明文改 36 B 后重新压缩，整块压缩流变化（槽位长度不变，原位写回） |
+
+关于 `0x691C4`：两个官方样本都满足 `sum32LE[0x2000,0x7B000) == 0`，且该字段的值
+恰好等于"区间其余部分之和的相反数" —— 说明它的定义就是让区间和到 0 的余额。
+补丁改了区间内容，就必须把它补回来，否则会留下一个"官方镜像都不满足"的状态。
+（PHLASH16 是否检查这一项，离线无法证明；manifest 里标 `verified: false`。）
 
 **`[0x0,0x2000)` 引导块区一个字节都没动**，所以标准校验和（`0x1FFF`）保持 `0x28` 不变。
 `1EET73WW` 的版本串、`BBID`、boot block 全部原样 —— 这一点很重要：

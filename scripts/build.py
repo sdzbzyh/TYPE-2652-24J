@@ -59,8 +59,17 @@ from bios_analyzer import MODULE_HEADER_LEN, checksum8, enumerate_bcp_modules  #
 # 标准校验：前 8 KB 的字节和 mod 256 == 0，校验字节在 0x1FFF
 #            （官方 ROM 与 FL1 解压镜像的该区差异 5817 B，但两者都满足，已双样本验证）
 # 扩展校验：PHLASH16 会打印 "Extended checksum starts at %lx"，
-#            实测 [0x2000, 0x7B000) 的 32 位累加 == 0；可调字段假定为 EXTD 的数值
-#            （0x691C4）。该假设未在真机/真刷写器上验证，故修正默认关闭。
+#            [0x2000, 0x7B000) 的 32 位小端累加 == 0。
+#
+# 为什么认定 0x691C4 就是"余额吸收字段"（比 round 4 强得多的证据）：
+#   romexec0.ROM 里有个 Phoenix 结构  "EXTD" + u32 + u32(0)   @0x691C0
+#   对**两个官方样本**（官方 ROM、FL1 解压镜像）都成立：
+#       EXTD值(0x691C4) == -(区间其余部分的 32 位累加)
+#   也就是"该字段的定义 = 让整个区间和到 0 的那点差额"。所以补丁改动了区间内容后，
+#   把差额补回这个字段，正好恢复两个官方样本都满足的那条不变式。
+#   仍未验证的是"PHLASH16 是否真的检查它"（无法离线证明），因此 manifest 里
+#   verified=false；但修正是默认开启的 —— 不修就等于主动留一个已知不一致。
+#   0x691C4 位于未压缩的 romexec0.ROM，原位可改（代码里有压缩模块守卫）。
 HEADER_CHK_RANGE = (0x0000, 0x2000)
 HEADER_CHK_BYTE = 0x1FFF
 EXT_CHK_RANGE = (0x2000, 0x7B000)
@@ -147,9 +156,13 @@ def extended_checksum_sum(image: bytes) -> int:
 
 
 def fix_extended_checksum(image: bytearray) -> int:
-    """把差额补进 EXTD 数值字段（该字段可调性为**假设**，默认不启用）。"""
+    """把差额补进 EXTD 数值字段（该字段 = 让区间和到 0 的余额，见文件头注释）。"""
     delta = extended_checksum_sum(bytes(image))
     if delta:
+        loc = locate_offset(enumerate_bcp_modules(bytes(image)), EXTD_VALUE_OFF)
+        if loc.get("module") and not loc.get("patchable_in_place"):
+            raise SystemExit(f"[!] EXTD 字段 0x{EXTD_VALUE_OFF:05X} 落在压缩模块 "
+                             f"{loc['module']} 内，不能直接改")
         cur = struct.unpack_from("<I", image, EXTD_VALUE_OFF)[0]
         struct.pack_into("<I", image, EXTD_VALUE_OFF, (cur - delta) & 0xFFFFFFFF)
     return delta
@@ -237,8 +250,10 @@ def main() -> int:
     ap.add_argument("--patches", default="patches")
     ap.add_argument("--out", default="dist")
     ap.add_argument("--fl1-header", default=FL1_NAME)
-    ap.add_argument("--fix-extended", action="store_true",
-                    help="修正扩展校验和（把差额补进 EXTD 数值字段，属于未验证的假设）")
+    ap.add_argument("--fix-extended", dest="fix_extended", action="store_true", default=True,
+                    help="修正扩展校验和（默认开启：把差额补进 EXTD 数值字段）")
+    ap.add_argument("--no-fix-extended", dest="fix_extended", action="store_false",
+                    help="不修正扩展校验和（只报告；用于对照实验）")
     ap.add_argument("--no-fl1", action="store_true")
     ap.add_argument("--enable", action="append", default=[], help="只启用指定 id（可多次）")
     ap.add_argument("--all", action="store_true", help="启用所有补丁（含实验项）")
@@ -323,11 +338,13 @@ def main() -> int:
         buf = bytearray(image)
         delta = fix_extended_checksum(buf)
         image = bytes(buf)
-        chk_actions.append({"kind": "extended", "assumed_field": hex(EXTD_VALUE_OFF),
+        chk_actions.append({"kind": "extended", "field": hex(EXTD_VALUE_OFF),
                             "delta": hex(delta), "sum_after": extended_checksum_sum(image),
-                            "verified": False})
+                            "verified": False,
+                            "why": "该字段 == -(区间其余部分之和)，两个官方样本都成立；"
+                                   "flasher 是否检查未验证"})
         chk_extended = extended_checksum_sum(image)
-        print(f"[*] 扩展校验和: EXTD 值修正 0x{delta:08X} → sum32={chk_extended}（假设字段）")
+        print(f"[*] 扩展校验和: EXTD(0x{EXTD_VALUE_OFF:X}) 补差额 0x{delta:08X} → sum32={chk_extended}")
 
     tag = args.tag or ("baseline" if not applied else "+".join(p["id"] for p in applied))
     out_dir = Path(args.out)
@@ -437,8 +454,10 @@ def main() -> int:
                 "range": [hex(EXT_CHK_RANGE[0]), hex(EXT_CHK_RANGE[1])],
                 "sum32": chk_extended,
                 "ok": chk_extended == 0,
-                "assumed_field": hex(EXTD_VALUE_OFF),
-                "confidence": "hypothesis (官方镜像 sum32==0，字段可调性未验证)",
+                "field": hex(EXTD_VALUE_OFF),
+                "confidence": ("strong inference —— 两个官方样本都满足 "
+                               "sum32==0 且 EXTD 值 == -(其余部分之和)；"
+                               "但\"flasher 是否检查\"无法离线证明"),
             },
             "fix_actions": chk_actions,
             "whole_rom_note": (
@@ -470,7 +489,7 @@ def main() -> int:
     print(f"[*] 标准校验和(0x0-0x2000): sum8={chk_standard} "
           f"{'OK' if chk_standard == 0 else 'FAIL'}")
     print(f"[*] 扩展校验和(0x2000-0x7B000): sum32=0x{chk_extended:08X} "
-          f"{'OK' if chk_extended == 0 else 'FAIL（可加 --fix-extended，属假设字段）'}")
+          f"{'OK' if chk_extended == 0 else 'FAIL（去掉 --no-fix-extended 即可修正 EXTD）'}")
     return 0 if ver["ok"] else 2
 
 

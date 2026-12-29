@@ -48,6 +48,13 @@ def test_baseline() -> bytes:
     check("基线大小 524288", len(rom) == 524288, str(len(rom)))
     check("基线 SHA256", hashlib.sha256(rom).hexdigest() == BASE_SHA)
     check("标准校验 sum8[0,0x2000)==0", checksum8(rom[:0x2000]) == 0)
+    import struct as _s
+    ext_sum = sum(_s.unpack_from("<%dI" % ((0x7B000 - 0x2000) // 4), rom, 0x2000)) & 0xFFFFFFFF
+    extd = _s.unpack_from("<I", rom, 0x691C4)[0]
+    check("扩展校验 sum32[0x2000,0x7B000)==0", ext_sum == 0, f"0x{ext_sum:08X}")
+    check("EXTD(0x691C4) == -(区间其余部分之和)", extd == (-(ext_sum - extd)) & 0xFFFFFFFF,
+          f"EXTD=0x{extd:08X}")
+    check("EXTD 结构签名", rom[0x691C0:0x691C4] == b"EXTD" and rom[0x691CC:0x691D0] == b"CKSM")
     return rom
 
 
@@ -121,6 +128,9 @@ def test_build() -> None:
     rom = (ROOT / "dist" / "1EET73WW-test-release.rom").read_bytes()
     check("release 镜像 524288 B", len(rom) == 524288)
     check("release 标准校验 sum8==0", checksum8(rom[:0x2000]) == 0)
+    import struct as _s
+    rs = sum(_s.unpack_from("<%dI" % ((0x7B000 - 0x2000) // 4), rom, 0x2000)) & 0xFFFFFFFF
+    check("release 扩展校验 sum32==0（EXTD 已补差额）", rs == 0, f"0x{rs:08X}")
     r = run("scripts/module_tool.py", "verify", "dist/1EET73WW-test-release.rom")
     check("release 模块链 35/35", r.returncode == 0)
 

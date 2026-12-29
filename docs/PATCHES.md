@@ -19,6 +19,10 @@ python3 scripts/diff_report.py /tmp/oem.bin /tmp/x.bin             # 差异段�
 cat dist/1EET73WW-release.manifest.json                            # 逐字节 before/after
 ```
 
+另外每次构建都会自动维护两项整片校验（见 `docs/FLASHING.md`）：
+标准校验 `sum8[0,0x2000)==0`（`0x1FFF`）、扩展校验 `sum32[0x2000,0x7B000)==0`
+（差额补进 `romexec0.ROM` 里 `EXTD` 结构的 `0x691C4`）。
+
 manifest 里每个补丁都会记录：改了哪个模块、改了明文哪几个字节（before/after hex）、
 新偏移、压缩方式、腾出/占用了多少空间、以及所有校验和状态。
 

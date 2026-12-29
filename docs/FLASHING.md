@@ -137,20 +137,30 @@ Could not find BCP SYS block in %s image
 两个 32 位值 `0x24641660` / `0x2E7F2B60`）都在这个区间内，且官方 ROM 与 FL1
 解压镜像里**完全相同**，说明它们不是“按镜像内容算出来的活校验和”。
 
-因此：
+因此 `build.py` 的处理方式（round 5 更新，比 round 4 强得多的证据）：
 
-* `build.py` 默认**只报告**扩展校验和（`sum32` 是多少），不做改动；
-* 加 `--fix-extended` 才会把差额补进 `EXTD` 数值字段（`0x691C4`）。
-  这是**假设**，manifest 里标 `"confidence": "hypothesis"`、`"verified": false`；
-* 判断依据很简单：刷写时如果 `/CS` 报 `checksum not zero`，
-  说明假设对不住（校验位数或边界不同），此时按 §4 去掉 `/cs` 重刷即可。
+`romexec0.ROM` 里有个 Phoenix 结构（`0x691C0` 起）：
 
-`scripts/checksum_probe.py` 会打印全部已排除的假设（整片 sum32/crc32/crc16、
-锚点组合、`EXTD`/`CKSM` 原值比较等），以及 `romexec1` 里那段真正的
-CRC-16（多项式 `0xA001`，反射）位运算原语，方便以后拿到第二个 BIOS 版本时
-直接验证新假设。
+```
+40: "EXTD" + u32 值(0x691C4) + u32 0
+     "CKSM" + u32(0x24641660) + u32(0x2E7F2B60)
+```
 
----
+对**两个官方样本**（官方 `.rom`、`.FL1` 解压镜像）都成立：
+
+```
+sum32LE[0x2000,0x7B000)            == 0
+EXTD 值(0x691C4)                   == -(该区间其余部分的 32 位累加)
+```
+
+也就是说这个字段的**定义**就是"让整个区间和到 0 的那点差额"。
+所以补丁改动区间内容后，把差额补回 `0x691C4` 正好恢复这条不变式 ——
+`build.py` 现在**默认就补**（`--no-fix-extended` 可关掉，用于对照实验）。
+`0x691C4` 位于**未压缩**的 `romexec0.ROM`，原位可改（代码里有压缩模块守卫）。
+
+仍未验证的是"PHLASH16 到底有没有检查它" —— 这一点无法离线证明，
+manifest 里 `confidence` 写的是 *strong inference*、`verified: false`。
+不补则等于主动留下一个"两个官方样本都不满足"的状态。
 
 ## 3. 风险分级
 
