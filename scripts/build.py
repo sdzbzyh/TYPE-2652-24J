@@ -212,7 +212,12 @@ def apply_module_patch(image: bytes, patch: dict) -> tuple[bytes, dict]:
                 raise SystemExit(f"[{patch['id']}] 模块内 0x{off:X} 期望 {edit['expect']} 实际 {actual.hex()}")
             plain[off:off + len(repl)] = repl
             edits_log.append({"offset_in_module": hex(off), "before": actual.hex(), "after": repl.hex()})
-    new_image, meta = replace_module(image, patch["module"], bytes(plain), None)
+    if patch.get("require_same_length") and len(plain) != mod["expanded_len"]:
+        raise SystemExit(
+            f"[{patch['id']}] 明文长度必须不变（{mod['expanded_len']} B），实际 {len(plain)} B —— "
+            "字符串表是按模块内偏移引用的，插删字节会让所有引用错位")
+    new_image, meta = replace_module(image, patch["module"], bytes(plain), None,
+                                     compression=patch.get("compression", "lh5"))
     meta["edits"] = edits_log
     return new_image, meta
 

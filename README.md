@@ -14,7 +14,7 @@ IBM ThinkPad **TYPE-2652-24J**（A30/A31 系列）BIOS / EC 固件仓库，包�
 ### `scripts/` — 纯 Python 解包 / 补丁套件（无外部二进制依赖）
 
 - `scripts/bcpvpd.py` — 解 `BCPVPD`(`.FL1`)：头部 `0x52` 起是 Phoenix LZSS 流，解出 526,726 B 完整镜像
-- `scripts/lh5.py` — LHA `-lh5-` 解压器（27/35 个 BCP 模块是压缩的）
+- `scripts/lh5.py` — LHA `-lh5-` **编码器 + 解码器**（27/35 个 BCP 模块是压缩的；`--selftest` 做闭环自检）
 - `scripts/bios_analyzer.py` — 清洗 → 解压全部 35 个 BCP 模块 → 抽 Option ROM / ACPI → 关键字 + INT 13h 反汇编 → JSON 报告
 - `scripts/find_1802.py` — 1802 / MiniPCI 白名单定位（错误码文本、PCI ID 表、PCI 配置访问点）
 - `scripts/patch_tools.py` — 结构/校验和总览、偏移→模块定位、安全打补丁、表校验和重算
@@ -44,8 +44,8 @@ python3 scripts/module_tool.py verify dist/1EET73WW-identity.rom
 | --- | --- |
 | `.FL1` 重新打包（LZSS 编码 + BCPVPD 容器） | ✅ 回读逐字节一致 |
 | 未压缩区原地改（ATI VBIOS、`romexec*`、TP-SSDT）+ 校验和修复 | ✅ |
-| 压缩模块改动（搬到 `0x2000` 自由区、不压缩存放、修链） | ✅ 一次一个大模块 |
-| 压缩模块重压缩（LH5 编码器） | ❌ 未实现 |
+| 压缩模块**重压缩**（自研 `-lh5-` 编码器） | ✅ 27 个压缩模块闭环，体积 100.1% |
+| 压缩模块改动（原位重压缩优先，放不下再搬移 + 修链） | ✅ `strings0` 横幅补丁**原位**写回（模块表/链未动） |
 | 官方更新包/危机盘重建 | ✅ `updater_extract.py` |
 | 标准校验和（`[0,0x2000)`，校验字节 `0x1FFF`） | ✅ 已实测，构建时自动检查/修正 |
 | 扩展校验和（`[0x2000,0x7B000)` 32 位累加 = 0） | ⚠️ 假设，`--fix-extended` 可选 |

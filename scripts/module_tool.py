@@ -2,33 +2,33 @@
 """BCP 模块工具：列举 / 提取 / 校验链 / **以未压缩形式换入自由空间**。
 
 为什么需要它：27/35 个 BCP 模块是 LHA ``-lh5-`` 压缩的，改一个字节就会破坏压缩流。
-要修改它们，只有两条路：
-  A. 写一个 ``-lh5-`` 编码器（尚未实现，见 docs/BIOS_MOD_GUIDE.md §8）；
-  B. **把改好的明文模块以 ``compression = 0``（不压缩）换到自由空间**，
-     再修好模块头的 ``previous`` 链。这条路不需要编码器，而且本 ROM 里
-     已有 8 个未压缩模块（oprom0/romexec0/romexec1/update0/decompcode0/
-     acpi1/acpi2/bioscode0），说明加载器完全支持 ``compression = 0``。
+现有三条路线（本工具都支持）：
 
-本工具实现 B 路线：
+  A. **原地重压缩**（``--compress lh5``，默认首选）：用 ``lh5.py`` 的编码器把改后的
+     明文重新压成 ``-lh5-``，若压缩后不比原槽位大，就直接写回**原位**，
+     只改模块头的 ``FragLength``/``ExpLen`` —— 不动模块表、不动链，是最干净的改法；
+  B. **搬到自由区、不压缩存放**（``--compress none``）：不需要编码器，代价是占
+     ``0x2000–0x16503`` 的 83 KB 自由区，一次只放得下一个大模块；
+  C. 两条都不行时重压缩 + 搬移（自由区放压缩后的数据，通常小一半以上）。
 
     module_tool.py list    <image>
     module_tool.py free    <image>
     module_tool.py extract <image> <module> <out.bin>
     module_tool.py verify  <image>
-    module_tool.py replace <image> <module> <new_plain.bin> -o <out.rom> [--at 0x2000]
+    module_tool.py replace <image> <module> <new_plain.bin> -o <out.rom>
+                           [--compress lh5|none|keep] [--at 0x2000] [--no-inplace]
 
 ``replace`` 做的事：
   1. 取模块原有 ``previous`` / 类型 / ID / load seg:off；
-  2. 在最大 ``0xFF`` 自由区（排除所有模块占用）里放 27 B 新头 + 明文数据；
-  3. 把 **后继模块** 的 ``previous`` 改成新偏移；
-  4. 把旧位置的签名 ``\\x00 31 31`` 抹掉并填充 ``0xFF``，防止被扫描到旧模块；
-  5. 重新校验整条链与全部模块解压结果。
+  2. 优先尝试**原位重压缩**；不行再在最大 ``0xFF`` 自由区放新头 + 数据；
+  3. 若发生搬移，把 **后继模块** 的 ``previous`` 改成新偏移，
+     并把旧位置的签名抹掉、填 ``0xFF``（防止被扫描到旧模块）；
+  4. 重新校验整条链与全部模块解压结果。
 
 ``previous`` 的存储规则（实测）：非链首时存 ``(目标偏移 - 0x80000) & 0xFFFFFFFF``
 （即 0xFFF9xxxx 形式），链首为 0；读取时 ``& (size - 1)`` 还原。
 
-⚠️ 这些镜像目前**不能直接刷写**：整片校验（EXTD/CKSM）算法未解出，
-且没有实机/仿真验证。见 docs/BIOS_MOD_GUIDE.md §6/§7。
+⚠️ 这些镜像还没有实机验证；刷写前请按 docs/FLASHING.md 准备官方危机恢复盘。
 """
 
 from __future__ import annotations
@@ -46,7 +46,7 @@ from bios_analyzer import (  # noqa: E402
     checksum8,
     enumerate_bcp_modules,
 )
-from lh5 import lh5_decode  # noqa: E402
+from lh5 import lh5_decode, lh5_encode  # noqa: E402
 
 SIZE_MASK_BASE = 0x80000  # 512 KB
 
@@ -85,18 +85,33 @@ def free_runs(image: bytes, mods: list[dict]) -> list[tuple[int, int]]:
     return runs
 
 
-def build_header(old: dict, prev_target: int, payload_len: int) -> bytes:
+def build_header(old: dict, prev_target: int, payload_len: int,
+                 compression: int = 0, expanded_len: int | None = None) -> bytes:
+    """构造 27 B BCP 模块头。
+
+    ``compression``：0 = 原样存放，5 = ``-lh5-``（此时 payload 前 4 字节必须是展开长度）。
+    """
     prev_field = 0 if prev_target == 0 else (prev_target - SIZE_MASK_BASE) & 0xFFFFFFFF
+    exp = payload_len if expanded_len is None else expanded_len
     header = bytearray(MODULE_HEADER_LEN)
     struct.pack_into("<I", header, 0, prev_field)
     header[4:7] = MODULE_SIG
     header[7] = old["id"]
     header[8] = ord(old["type_char"]) if len(old["type_char"]) == 1 else 0x42
     header[9] = MODULE_HEADER_LEN
-    header[10] = 0  # compression = none
+    header[10] = compression
     struct.pack_into("<HH", header, 11, int(old["load_offset"], 16), int(old["load_segment"], 16))
-    struct.pack_into("<III", header, 15, payload_len, payload_len, 0)
+    struct.pack_into("<III", header, 15, exp, payload_len, 0)
     return bytes(header)
+
+
+def encode_payload(new_plain: bytes, compression: str) -> tuple[bytes, int]:
+    """按 ``compression`` 把明文打成模块载荷，返回 (payload, 头部 compression 值)。"""
+    if compression == "lh5":
+        return struct.pack("<I", len(new_plain)) + lh5_encode(new_plain), 5
+    if compression == "none":
+        return new_plain, 0
+    raise ValueError(f"未知压缩方式 {compression}（可用 lh5 / none）")
 
 
 def verify(image: bytes, verbose: bool = True) -> dict:
@@ -166,13 +181,55 @@ def verify(image: bytes, verbose: bool = True) -> dict:
 
 
 def replace_module(image: bytes, name: str, new_plain: bytes, out_path: Path | None,
-                   at: int | None = None) -> tuple[bytes, dict]:
+                   at: int | None = None, compression: str = "lh5",
+                   allow_inplace: bool = True) -> tuple[bytes, dict]:
+    """把模块换成新的明文：先试原位重压缩，再试搬移（压缩 / 不压缩）。
+
+    ``compression``：``lh5``（默认，需要编码器）、``none``（占自由区）、
+    ``keep``（沿用原模块的压缩方式；原模块未压缩就用 ``none``）。
+    """
     mods = enumerate_bcp_modules(image)
     old = next((m for m in mods if name in (m.get("unique_name"), m["name"], m["offset_hex"])), None)
     if old is None:
         raise SystemExit(
             f"未找到模块 {name}；可用: {', '.join(m['unique_name'] for m in mods)}")
-    need = MODULE_HEADER_LEN + len(new_plain)
+
+    if compression == "keep":
+        compression = "lh5" if old["compression"] == "LH5" else "none"
+
+    payload, comp_flag = encode_payload(new_plain, compression)
+    old_start = old["offset"]
+    old_total = MODULE_HEADER_LEN + old["packed_len"]
+    new_image = bytearray(image)
+
+    # ---- 路线 A：原位重压缩（不动模块表、不动链） ----
+    if allow_inplace and at is None and MODULE_HEADER_LEN + len(payload) <= old_total:
+        header = build_header(old, int(old["prev_module"], 16), len(payload),
+                              compression=comp_flag, expanded_len=len(new_plain))
+        new_image[old_start:old_start + MODULE_HEADER_LEN] = header
+        new_image[old_start + MODULE_HEADER_LEN:old_start + MODULE_HEADER_LEN + len(payload)] = payload
+        tail = old_start + MODULE_HEADER_LEN + len(payload)
+        if tail < old_start + old_total:
+            new_image[tail:old_start + old_total] = b"\xff" * (old_start + old_total - tail)
+        saved = old_total - (MODULE_HEADER_LEN + len(payload))
+        meta = {
+            "module": name,
+            "mode": "in_place_recompressed",
+            "offset": hex(old_start),
+            "compression": compression,
+            "plaintext_len": len(new_plain),
+            "payload_len": len(payload),
+            "old_payload_len": old["packed_len"],
+            "bytes_freed": saved,
+            "new_sha256": hashlib.sha256(new_plain).hexdigest(),
+        }
+        if out_path:
+            out_path.parent.mkdir(parents=True, exist_ok=True)
+            out_path.write_bytes(new_image)
+        return bytes(new_image), meta
+
+    # ---- 路线 B/C：搬到自由区 ----
+    need = MODULE_HEADER_LEN + len(payload)
     runs = free_runs(image, mods)
     if at is not None:
         target = at
@@ -186,41 +243,37 @@ def replace_module(image: bytes, name: str, new_plain: bytes, out_path: Path | N
                 f"没有足够大的自由区：需要 {need} B，最大空闲 {runs[0][1] if runs else 0} B @ "
                 f"0x{runs[0][0]:05X}" if runs else "没有自由区"
             )
-    succ = [m for m in mods if int(m["prev_module"], 16) == old["offset"]]
-    new_image = bytearray(image)
+    succ = [m for m in mods if int(m["prev_module"], 16) == old_start]
 
-    # 1) 新模块（未压缩）搬到自由区
-    header = build_header(old, int(old["prev_module"], 16), len(new_plain))
+    header = build_header(old, int(old["prev_module"], 16), len(payload),
+                          compression=comp_flag, expanded_len=len(new_plain))
     new_image[target:target + MODULE_HEADER_LEN] = header
-    new_image[target + MODULE_HEADER_LEN:target + need] = new_plain
-    fill_from = target + need
-    fill_to = target + need
-    for s, ln in runs:
-        if s <= target < s + ln:
-            fill_to = s + ln
+    new_image[target + MODULE_HEADER_LEN:target + need] = payload
+    for s0, ln in runs:
+        if s0 <= target < s0 + ln:
+            fill_to = s0 + ln
+            if fill_to > target + need:
+                new_image[target + need:fill_to] = b"\xff" * (fill_to - target - need)
             break
-    if fill_to > fill_from:
-        new_image[fill_from:fill_to] = b"\xff" * (fill_to - fill_from)
 
-    # 2) 旧位置抹掉签名并填 0xFF
-    old_start = old["offset"]
-    old_end = old_start + MODULE_HEADER_LEN + old["packed_len"]
+    old_end = old_start + old_total
     new_image[old_start:old_end] = b"\xff" * (old_end - old_start)
 
-    # 3) 后继模块的 previous 指向新位置
     for m in succ:
-        field = m["offset"]
-        struct.pack_into("<I", new_image, field, (target - SIZE_MASK_BASE) & 0xFFFFFFFF)
+        struct.pack_into("<I", new_image, m["offset"], (target - SIZE_MASK_BASE) & 0xFFFFFFFF)
 
     meta = {
         "module": name,
+        "mode": "relocated",
         "old_offset": hex(old_start),
-        "old_packed_len": old["packed_len"],
+        "old_total_len": old_total,
         "new_offset": hex(target),
-        "new_len": need,
+        "new_total_len": need,
+        "compression": compression,
+        "plaintext_len": len(new_plain),
+        "payload_len": len(payload),
+        "successors_updated": [m["unique_name"] for m in succ],
         "new_sha256": hashlib.sha256(new_plain).hexdigest(),
-        "successors_updated": [m["name"] for m in succ],
-        "patchable_in_place": False,
     }
     if out_path:
         out_path.parent.mkdir(parents=True, exist_ok=True)
@@ -267,12 +320,16 @@ def main(argv: list[str]) -> int:
 
     if cmd == "replace":
         if len(argv) < 5:
-            print("用法: module_tool.py replace <image> <module> <new_plain.bin> [-o out.rom] [--at 0x2000]")
+            print("用法: module_tool.py replace <image> <module> <new_plain.bin> "
+                  "[-o out.rom] [--compress lh5|none|keep] [--at 0x2000] [--no-inplace]")
             return 1
         out = Path(argv[argv.index("-o") + 1]) if "-o" in argv else None
         at = int(argv[argv.index("--at") + 1], 0) if "--at" in argv else None
         new_plain = Path(argv[4]).read_bytes()
-        new_image, meta = replace_module(image, argv[3], new_plain, out, at)
+        comp = argv[argv.index("--compress") + 1] if "--compress" in argv else "lh5"
+        new_image, meta = replace_module(image, argv[3], new_plain, out, at,
+                                        compression=comp,
+                                        allow_inplace="--no-inplace" not in argv)
         for k, v in meta.items():
             print(f"[*] {k}: {v}")
         print("[*] 重建后自检：")

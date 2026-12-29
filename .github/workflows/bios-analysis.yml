@@ -137,18 +137,19 @@ jobs:
           fi
           echo "OK: identity build == official ROM ($got)"
 
-      - name: "12. 补丁构建 + FL1 重打包（含整片校验和自检）"
+      - name: "12. LH5 编码器闭环自检（27 个压缩模块：解压 → 重压缩 → 再解压）"
+        run: python3 scripts/lh5.py --selftest 'IBM-1EET73WW(1.19).rom'
+
+      - name: "12b. 补丁构建 + FL1 重打包（含整片校验和自检）"
         run: |
           set -euo pipefail
-          python3 scripts/build.py --all
-          python3 scripts/module_tool.py verify dist/1EET73WW-identity+vbios-oem-string+acpi-kou-constant+demo-module-relocate.rom
-          # FL1 重打包必须能回读成同一镜像
-          python3 scripts/bcpvpd.py dist/1EET73WW-identity+vbios-oem-string+acpi-kou-constant+demo-module-relocate.FL1 /tmp/repack.bin
+          python3 scripts/build.py --all --tag all
+          python3 scripts/module_tool.py verify dist/1EET73WW-all.rom
+          python3 scripts/bcpvpd.py dist/1EET73WW-all.FL1 /tmp/repack.bin
           python3 - <<'PY'
-          import sys
           from pathlib import Path
           a = Path("/tmp/repack.bin").read_bytes()
-          b = Path("dist/1EET73WW-identity+vbios-oem-string+acpi-kou-constant+demo-module-relocate.rom").read_bytes()
+          b = Path("dist/1EET73WW-all.rom").read_bytes()
           assert a[:len(b)] == b, "FL1 容器回读与镜像不一致"
           print(f"OK: FL1 回读一致（镜像 {len(b)} B，容器载荷 {len(a)} B）")
           PY
