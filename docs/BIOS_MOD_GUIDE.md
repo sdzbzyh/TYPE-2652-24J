@@ -39,6 +39,11 @@
 | `scripts/bios_analyzer.py` | 主分析器：清洗 → 枚举/解压 35 个 BCP 模块 → 抽 Option ROM/ACPI → 关键字 + INT 13h 反汇编 → JSON 报告 |
 | `scripts/find_1802.py` | 1802 / MiniPCI 白名单定位（错误码文本、PCI ID 表、PCI 配置访问点） |
 | `scripts/patch_tools.py` | 结构与校验和总览、偏移定位、安全打补丁、表校验和重算 |
+| `scripts/module_tool.py` | 模块表读写：`list`/`free`/`extract`/`verify`/`replace`（搬移模块到自由区、修 `previous` 链） |
+| `scripts/build.py` | 可复现构建：基线 + `patches/*.json` → `dist/*.rom` + `.FL1` + manifest（含校验和自检） |
+| `scripts/checksum_probe.py` | 整片校验假设矩阵与已排除项留档（含 `romexec1` 的 CRC-16 原语反汇编） |
+| `scripts/updater_extract.py` | 从 `1euj16us.exe` 解出官方刷写引擎与**危机恢复软盘镜像**（CAB/MSZIP + FAT12） |
+| `scripts/exepack.py` | Microsoft EXEPACK 解包器（分析官方 DOS 小工具用） |
 | `tools/` | 早期的只读检查器（`bios_analyzer.py`、`phoenix_tool.py`、`rom_inspect.py`、`extract_ec.py`），保留不动 |
 
 命令（在本仓库根目录执行）：
@@ -62,6 +67,17 @@ python3 scripts/patch_tools.py inspect 'IBM-1EET73WW(1.19).rom'
 python3 scripts/patch_tools.py locate  'IBM-1EET73WW(1.19).rom' 0x4EC05
 python3 scripts/patch_tools.py patch   rom.bin 0x71FFC 00 -o rom_new.bin
 python3 scripts/patch_tools.py fix-in-image rom_new.bin 0x71FCA
+
+# 6) round 2：模块搬迁与可复现构建
+python3 scripts/module_tool.py list 'IBM-1EET73WW(1.19).rom'
+python3 scripts/module_tool.py verify 'IBM-1EET73WW(1.19).rom'
+python3 scripts/build.py                       # identity：与官方 SHA256 逐字节一致
+python3 scripts/build.py --all                 # 全部补丁 → dist/*.rom + *.FL1 + manifest
+python3 scripts/build.py --enable vbios-oem-string --fix-extended
+
+# 7) 官方刷写工具与危机恢复盘
+python3 scripts/updater_extract.py 1euj16us.exe output/updater
+python3 scripts/exepack.py output/updater/floppy/TPCHKS.EXE /tmp/tpchks.bin
 ```
 
 依赖：Python 3.8+；`capstone` 可选（只影响反汇编样本，缺失时自动降级）。
@@ -123,6 +139,12 @@ LH5 模块的数据区前 4 B = 展开长度（与 `expanded_len` 相等），LH
 | `acpi1/acpi2` = TP-SSDT1/2（`0x71FCA`/`0x72018`） | ✅ | 未压缩 ACPI 表，第 9 字节是校验和 |
 | `bioscode*`、`setup0`、`strings0`、`acpi3`、`miser0`、`logo*`、`oprom2` | ❌ | LH5 压缩流；改 1 字节即破坏解压，必须"解压 → 改明文 → 重新压缩 → 回填头部 packed_len/偏移" |
 
+第三类（round 2 新增）：**压缩模块也可以改，前提是整块搬到自由区并以不压缩形式存放**。
+`module_tool.py replace` 会：把改后的明文写到 `0x2000–0x16503` 的自由区、把模块头的
+`Compression` 置 0、重算 `FragLength`、把后继模块的 `previous` 指过来、旧位置填 `0xFF`，
+最后重跑链校验。限制：自由区 83,204 B，一次只能容纳一个大模块
+（`bioscode2` 解压后 65 KB 级）；同时搬两个大模块就必须重压缩（LH5 编码器未实现）。
+
 `patch_tools.py patch` 会自动检测目标偏移落在哪类模块里，压缩模块默认**拒绝**执行
 （需要 `--force` 才继续），避免产出"刷进去就变砖"的镜像。
 
@@ -173,18 +195,21 @@ MiniPCI 卡工作，需要排查的是 Option ROM 加载、启动设备表与 IR
 
 ## 6. 校验和体系
 
-| 目标 | 算法 | 本工具 |
-| --- | --- | --- |
-| PCI Option ROM | 整块字节和 mod 256 = 0（末字节为校验字节） | `fix-oprom` / `fix-in-image` ✅ |
-| ACPI 表 | 表内字节和 mod 256 = 0（第 9 字节为校验字节） | `fix-acpi` / `fix-in-image` ✅（两张 TP-SSDT 当前 sum8 = 0） |
-| 整片 ROM（`EXTD` @ `0x691C0`、`CKSM` @ `0x691D4`） | 覆盖范围未知 | ❌ 只报告锚点 |
+| 目标 | 算法 | 本工具 | 置信度 |
+| --- | --- | --- | --- |
+| PCI Option ROM | 整块字节和 mod 256 = 0（末字节为校验字节） | `fix-oprom` / `fix-in-image` ✅ | 已验证 |
+| ACPI 表 | 表内字节和 mod 256 = 0（第 9 字节为校验字节） | `fix-acpi` / `fix-in-image` ✅ | 已验证 |
+| **整片·标准** | **`[0x0, 0x2000)` 字节和 mod 256 = 0，校验字节在 `0x1FFF`** | `build.py` 自动检查/修正 ✅ | **已验证**（双样本） |
+| 整片·扩展 | `[0x2000, 0x7B000)` 的 32 位小端累加 = 0；可调字段假定为 `EXTD` 数值（`0x691C4`） | `build.py --fix-extended`（默认只报告） | 假设，未验证 |
 
-关于整片 ROM：实测 32 位全片累加（`0xFD3B9A37`）、`zlib.crc32`、前缀累加、排除
-`0x2000–0x16504` 自由区，都不等于 `EXTD`/`CKSM` 里存的值，说明校验范围排除了
-ESCD/DMI/NVRAM 等运行时可变区。**不猜测算法**——改过 ROM 后请用官方刷写程序
-（自带校验）或 `phnxcksm`（x86 工具）处理，并按 §7 的阶梯验证。
+关键实证：官方 `IBM-1EET73WW(1.19).rom` 与 `$0182000.FL1` 解压出的镜像，前 8 KB 有
+**5,817 字节不同**，但两者 `[0x0,0x2000)` 的字节和都是 `0x00`，且校验字节分别是
+`0x28` / `0x02` —— 这就是“末尾校验字节补齐整段”的直接证据。
 
----
+`EXTD`（`0x691C0` 签名、`0x691C4` 数值 `0xD4D17DD8`）和 `CKSM`（`0x691CC`，
+`0x24641660` / `0x2E7F2B60`）在两个镜像里完全相同，说明它们**不是**按镜像内容
+现算的活校验和。旧文档里“整片校验算法未知”的说法已过时，细节与排除过的假设见
+`docs/FLASHING.md` §2 与 `scripts/checksum_probe.py`。
 
 ## 7. 验证阶梯（诚实的部分）
 
@@ -200,27 +225,44 @@ ESCD/DMI/NVRAM 等运行时可变区。**不猜测算法**——改过 ROM 后�
    * 用 `ndisasm`/capstone 复查被改动的代码段上下文是否仍是合法指令流；
    * 若只改 VBIOS，可在支持 ATI Mach64/Rage 的仿真器里单独挂载该 Option ROM 观察
      是否被正确识别（不代表真机 OK）。
-4. **硬件**：先做**完整原始备份**（外置 PLCC/FWH 编程器读一遍，或用官方更新程序
-   先刷回同一版本确认可刷），并准备好 A30 的 BIOS 危机恢复（boot-block + 软驱）介质。
+4. **硬件（软刷专用路线，无编程器）**：先用官方更新程序/危机盘确认“能刷回去”，
+   再刷自制镜像。危机盘 = `1euj16us.exe` 里的 `1EUJ16US.IMG`，用
+   `scripts/updater_extract.py` 一条命令重建。完整操作、风险分级（R0–R4）、
+   PHLASH16 开关语义与失败处置见 **`docs/FLASHING.md`**。
    刷写失败的第一道保险永远是"能刷回去"，而不是仿真。
 
 ---
 
-## 8. 未完成 / 待办
+## 8. 已实现（round 2）与仍未实现
 
-* **LH5 压缩器**：要修改 `bioscode*`、`setup0`、`strings0` 等压缩模块，最终需要
-  `-lh5-` 编码器 + 模块回填（重写 `packed_len`、必要时迁移到自由空间 `0x2000` 起的
-  83 KB 区），本仓库尚未实现（目前只能解压，不能重新压缩）。
-* **FL1 重新打包**：官方更新程序只接受 `BCPVPD` 容器，需要在镜像改完后重新做
-  LZSS 压缩 + 头部重算；当前只实现了解包方向。
-* **`EXTD`/`CKSM` 校验算法**：见 §6，未破解。
+### 已实现
 
----
+| 能力 | 工具 | 状态 |
+| --- | --- | --- |
+| `.FL1` **重新打包**（LZSS 编码器 + BCPVPD 容器） | `bcpvpd.py --pack` | ✅ 回读逐字节一致的 439,435 B 容器（官方 439,400 B） |
+| 模块搬迁（不压缩存放 + `previous` 链修复） | `module_tool.py replace` | ✅ `bioscode3` 搬到 `0x2000`，链覆盖 35/35 |
+| 补丁定义 + 可复现构建 + manifest | `build.py`、`patches/*.json` | ✅ identity 构建与官方 ROM **逐字节相同** |
+| 官方更新包解包（CAB/MSZIP + FAT12） | `updater_extract.py` | ✅ 取出刷写引擎与危机恢复盘镜像 |
+| EXEPACK 解包（分析官方小工具用） | `exepack.py` | ✅ 例：`TPCHKS.EXE` 4,260 B → 3,376 B |
+| 标准校验和检查/修正 | `build.py`（`fix_standard_checksum`） | ✅ 已实测算法 |
+| 整片校验假设矩阵 | `checksum_probe.py` | ✅ 可复现地记录已排除项 |
+
+### 仍未实现
+
+* **LH5 编码器**：改压缩模块（`bioscode*`、`setup0`、`strings0`、`display0`…）的
+  内容后必须重新 `-lh5-` 压缩。没有编码器时只能整体搬到自由区并以不压缩形式存放，
+  而自由区（`0x2000–0x16503`，83,204 B）一次只放得下一个大模块。
+* **扩展校验字段的身份**：见 §6 与 `docs/FLASHING.md` §2。下一步是反汇编
+  `PHLASH16.EXE`（未加壳）里引用 `"Standard checksum starts at %lx."` 的代码，
+  或用第二个 BIOS 版本做差分。
+* **实机验证**：A30 不在 86Box/QEMU 机型表里，无法仿真 POST。
 
 ## 9. CI
 
 `.github/workflows/bios-analysis.yml` 会：校验两个固件 SHA256 → 解 FL1 → 分析 ROM 与
-FL1 → 定位 1802 → 结构/校验和总览 → 模块解压自检 → 把 summary 写进 Actions 页面 →
-上传 `a30-bios-unpacked` artifact（`output/` 已在 `.gitignore` 中，不入库）。
+FL1 → 定位 1802 → 结构/校验和总览 → 模块解压自检 → **identity 构建比对官方 SHA256**
+→ **三个演示补丁构建 + 链自检** → **FL1 重打包回读** → **官方更新包解包** →
+把 summary 写进 Actions 页面 → 上传 `a30-bios-unpacked` artifact
+（`output/`、`dist/` 已在 `.gitignore` 中，不入库）。
 原方案里的 `git clone https://github.com`（截断 URL）与 `phcomp/phnxdeco` 编译步骤已移除，
 因为纯 Python 已能完成同样的解包。

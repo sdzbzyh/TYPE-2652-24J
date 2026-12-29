@@ -18,14 +18,40 @@ IBM ThinkPad **TYPE-2652-24J**（A30/A31 系列）BIOS / EC 固件仓库，包�
 - `scripts/bios_analyzer.py` — 清洗 → 解压全部 35 个 BCP 模块 → 抽 Option ROM / ACPI → 关键字 + INT 13h 反汇编 → JSON 报告
 - `scripts/find_1802.py` — 1802 / MiniPCI 白名单定位（错误码文本、PCI ID 表、PCI 配置访问点）
 - `scripts/patch_tools.py` — 结构/校验和总览、偏移→模块定位、安全打补丁、表校验和重算
+- `scripts/module_tool.py` — 模块表 `list`/`free`/`extract`/`verify`/`replace`（搬移模块到自由区并修 `previous` 链）
+- `scripts/build.py` — 可复现构建：基线 + `patches/*.json` → `dist/*.rom` + `*.FL1` + manifest
+- `scripts/checksum_probe.py` — 整片校验假设矩阵与已排除项留档
+- `scripts/updater_extract.py` — 从 `1euj16us.exe` 解出官方刷写引擎和**危机恢复软盘镜像**
+- `scripts/exepack.py` — Microsoft EXEPACK 解包器（分析官方 DOS 工具用）
 - `docs/BIOS_MOD_GUIDE.md` — 实测固件结构、可改/不可改区域、校验和体系与验证阶梯
+- `docs/FLASHING.md` — **刷写与回滚手册**（风险分级 R0–R4、PHLASH16 开关、危机盘重建）
 
 ```bash
 python3 scripts/bcpvpd.py '$0182000.FL1' output/fl1/A30_from_FL1.bin --compare 'IBM-1EET73WW(1.19).rom'
 python3 scripts/bios_analyzer.py 'IBM-1EET73WW(1.19).rom' output/rom
 python3 scripts/find_1802.py 'IBM-1EET73WW(1.19).rom' output/whitelist
 python3 scripts/patch_tools.py inspect 'IBM-1EET73WW(1.19).rom'
+
+# round 2：构建自制镜像（identity 构建与官方 ROM 逐字节一致）
+python3 scripts/build.py                     # → dist/1EET73WW-identity.rom + .FL1 + manifest
+python3 scripts/build.py --all                # 全部补丁
+python3 scripts/module_tool.py verify dist/1EET73WW-identity.rom
 ```
+
+### 已能改什么（round 2）
+
+| 能力 | 状态 |
+| --- | --- |
+| `.FL1` 重新打包（LZSS 编码 + BCPVPD 容器） | ✅ 回读逐字节一致 |
+| 未压缩区原地改（ATI VBIOS、`romexec*`、TP-SSDT）+ 校验和修复 | ✅ |
+| 压缩模块改动（搬到 `0x2000` 自由区、不压缩存放、修链） | ✅ 一次一个大模块 |
+| 压缩模块重压缩（LH5 编码器） | ❌ 未实现 |
+| 官方更新包/危机盘重建 | ✅ `updater_extract.py` |
+| 标准校验和（`[0,0x2000)`，校验字节 `0x1FFF`） | ✅ 已实测，构建时自动检查/修正 |
+| 扩展校验和（`[0x2000,0x7B000)` 32 位累加 = 0） | ⚠️ 假设，`--fix-extended` 可选 |
+
+> ⚠️ 本仓库产出的镜像**尚未在 A30 实机上验证**（该机型不在 86Box/QEMU 支持列表里）。
+> 刷写前请先按 `docs/FLASHING.md` 准备好官方危机恢复盘。
 
 ### `tools/` — 早期只读检查器
 

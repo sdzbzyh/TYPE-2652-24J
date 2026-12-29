@@ -259,6 +259,12 @@ def enumerate_bcp_modules(rom_data: bytes) -> list[dict]:
             "load_segment": hex(load_seg),
         })
     mods.sort(key=lambda m: m["offset"])
+    # 名字会重复（例如两个 bioscode0：0x6FFF5 与 0x7CE95），补一个唯一定位名
+    counts: dict[str, int] = {}
+    for m in mods:
+        counts[m["name"]] = counts.get(m["name"], 0) + 1
+    for m in mods:
+        m["unique_name"] = m["name"] if counts[m["name"]] == 1 else f"{m['name']}@{m['offset_hex']}"
     return mods
 
 

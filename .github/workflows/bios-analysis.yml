@@ -13,6 +13,7 @@ on:
       - "arena/**"
     paths:
       - "scripts/**"
+      - "patches/**"
       - "IBM-1EET73WW(1.19).rom"
       - "$0182000.FL1"
       - ".github/workflows/bios-analysis.yml"
@@ -118,7 +119,57 @@ jobs:
           print(f"OK: {len(mods)} modules parsed, all LH5 modules decompress to declared size")
           PY
 
-      - name: 10. Job summary
+      - name: "10. 模块链自检（module_tool verify）"
+        run: |
+          set -euo pipefail
+          python3 scripts/module_tool.py verify 'IBM-1EET73WW(1.19).rom'
+          python3 scripts/module_tool.py free 'IBM-1EET73WW(1.19).rom'
+
+      - name: "11. 构建自检：identity 必须与官方 ROM 逐字节一致"
+        run: |
+          set -euo pipefail
+          python3 scripts/build.py --no-fl1
+          got=$(sha256sum dist/1EET73WW-identity.rom | awk '{print $1}')
+          want=$(sha256sum 'IBM-1EET73WW(1.19).rom' | awk '{print $1}')
+          if [ "$got" != "$want" ]; then
+            echo "::error::identity build 与官方镜像不一致: $got != $want"
+            exit 1
+          fi
+          echo "OK: identity build == official ROM ($got)"
+
+      - name: "12. 补丁构建 + FL1 重打包（含整片校验和自检）"
+        run: |
+          set -euo pipefail
+          python3 scripts/build.py --all
+          python3 scripts/module_tool.py verify dist/1EET73WW-identity+vbios-oem-string+acpi-kou-constant+demo-module-relocate.rom
+          # FL1 重打包必须能回读成同一镜像
+          python3 scripts/bcpvpd.py dist/1EET73WW-identity+vbios-oem-string+acpi-kou-constant+demo-module-relocate.FL1 /tmp/repack.bin
+          python3 - <<'PY'
+          import sys
+          from pathlib import Path
+          a = Path("/tmp/repack.bin").read_bytes()
+          b = Path("dist/1EET73WW-identity+vbios-oem-string+acpi-kou-constant+demo-module-relocate.rom").read_bytes()
+          assert a[:len(b)] == b, "FL1 容器回读与镜像不一致"
+          print(f"OK: FL1 回读一致（镜像 {len(b)} B，容器载荷 {len(a)} B）")
+          PY
+
+      - name: "13. 官方更新包解包（刷写引擎 + 危机恢复盘）"
+        run: |
+          set -euo pipefail
+          python3 scripts/updater_extract.py 1euj16us.exe output/updater
+          python3 - <<'PY'
+          import hashlib
+          from pathlib import Path
+          img = Path("output/updater/1EUJ16US.IMG")
+          fl1 = Path("output/updater/floppy/$0182000.FL1")
+          ref = Path("$0182000.FL1")
+          assert img.stat().st_size == 1474560, "危机盘镜像大小异常"
+          assert hashlib.sha256(fl1.read_bytes()).digest() == hashlib.sha256(ref.read_bytes()).digest(), \
+              "危机盘内的 FL1 与仓库根目录官方 FL1 不一致"
+          print("OK: 危机盘镜像 1,474,560 B；盘内 FL1 与官方 FL1 逐字节一致")
+          PY
+
+      - name: 14. Job summary
         run: |
           {
             echo "### ThinkPad A30 (1EET73WW) BIOS 解包与审计"
@@ -127,14 +178,23 @@ jobs:
             cat output/rom/summary.txt
             echo '```'
             echo ""
+            echo "#### 构建产物"
+            echo ""
+            echo '```'
+            ls -l dist/ 2>/dev/null || true
+            python3 -c "import json,glob;[print(f, json.load(open(f))['checksums']['standard'], json.load(open(f))['checksums']['extended']) for f in sorted(glob.glob('dist/*.manifest.json'))]" || true
+            echo '```'
+            echo ""
             echo "#### 1802 白名单定位结论"
             echo ""
             sed -n '1,200p' output/whitelist/whitelist_findings.md
           } >> "$GITHUB_STEP_SUMMARY"
 
-      - name: 11. Upload artifacts
+      - name: 15. Upload artifacts
         uses: actions/upload-artifact@v4
         with:
           name: a30-bios-unpacked
-          path: output/
+          path: |
+            output/
+            dist/
           if-no-files-found: error
