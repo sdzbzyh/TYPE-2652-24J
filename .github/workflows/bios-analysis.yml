@@ -169,13 +169,19 @@ jobs:
           python3 scripts/build.py --all --tag all
           python3 scripts/module_tool.py verify dist/1EET73WW-all.rom
           python3 scripts/bcpvpd.py dist/1EET73WW-all.FL1 /tmp/repack.bin
-          python3 - <<'PY'
+          python3 scripts/bcpvpd.py '$0182000.FL1' /tmp/oem_fl1.bin
+          # .FL1 打包约定：0~0x2000 沿用原厂 FL1 的引导块头部，0x2000 以上 = 构建镜像
+          python3 -c "
           from pathlib import Path
-          a = Path("/tmp/repack.bin").read_bytes()
-          b = Path("dist/1EET73WW-all.rom").read_bytes()
-          assert a[:len(b)] == b, "FL1 容器回读与镜像不一致"
-          print(f"OK: FL1 回读一致（镜像 {len(b)} B，容器载荷 {len(a)} B）")
-          PY
+          a = Path('/tmp/repack.bin').read_bytes()
+          oem = Path('/tmp/oem_fl1.bin').read_bytes()
+          rom = Path('dist/1EET73WW-all.rom').read_bytes()
+          assert a[:0x2000] == oem[:0x2000], 'FL1 的 [0,0x2000) 必须与原厂一致'
+          assert a[0x2000:len(rom)] == rom[0x2000:], 'FL1 回读与镜像不一致（0x2000 以上）'
+          assert a[len(rom):] == oem[len(rom):], '末尾附加表必须原样保留'
+          print(f'OK: FL1 0x2000 以上回读一致（镜像 {len(rom)} B，解压载荷 {len(a)} B）')
+          "
+          python3 scripts/diff_report.py /tmp/oem_fl1.bin /tmp/repack.bin | tail -2
 
       - name: "13. 官方更新包解包（刷写引擎 + 危机恢复盘）"
         run: |
