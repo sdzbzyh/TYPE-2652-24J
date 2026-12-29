@@ -152,6 +152,9 @@ jobs:
           python3 scripts/diff_report.py /tmp/oem.bin /tmp/new.bin \
             --only 4EC00-4ED00,60000-60008,691C0-691C8,778D4-7A400
 
+      - name: "11c. 启动环境报告（USB / PXE / 启动设备清单）"
+        run: python3 scripts/boot_env_report.py 'IBM-1EET73WW(1.19).rom'
+
       - name: "11b. 微码容器校验（update0）+ BMP 结构校验"
         run: |
           set -euo pipefail
