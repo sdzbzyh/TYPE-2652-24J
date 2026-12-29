@@ -51,7 +51,7 @@ python3 scripts/patch_tools.py inspect 'IBM-1EET73WW(1.19).rom'
 
 # round 2：构建自制镜像（identity 构建与官方 ROM 逐字节一致）
 python3 scripts/build.py                     # → dist/1EET73WW-identity.rom + .FL1 + manifest
-python3 tests/test_pipeline.py                # 63 项结构自检（约 6 秒）
+python3 tests/test_pipeline.py                # 65 项结构自检（约 6 秒）
 python3 scripts/build.py --preset modern       # 「完整现代化」镜像（5 个改造全装）
 # 已打包好的成品在 releases/modern-1.0/（rom + FL1 + manifest + SHA256SUMS）
 python3 scripts/build.py --release            # 保守发布集（release:true 的补丁）

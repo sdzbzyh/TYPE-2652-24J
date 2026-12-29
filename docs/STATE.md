@@ -13,7 +13,7 @@
 纯 Python 固件工具链：解包 → 审计 → 可复现地打补丁 → 产出可刷镜像。
 
 * **能做的事已经做到"软件层面能证明"的极限**：35 个模块全解包、LH5 编解码闭环、
-  可复现构建、发布镜像逐字节可审计、63 项结构自检全绿、CI 两个 workflow 全绿。
+  可复现构建、发布镜像逐字节可审计、65 项结构自检全绿、CI 两个 workflow 全绿。
 * **剩下的全部卡在同一件事上：没有真实 A30 可验证**。所有镜像都只是"结构正确"，
   不是"验证过能用"（manifest 里 `flashable: false`）。
 * **下一步只有三条路**：①拿真机按 `docs/VERIFICATION.md` 走一遍；
@@ -28,7 +28,7 @@
 ./build.sh                          # 自检 + 构建发布集 + 与原厂 FL1 差异审计（≈15 s）
 python3 scripts/build.py --preset modern --tag modern   # 「完整现代化」镜像
 python3 scripts/package_release.py --preset modern --name modern-1.0  # 打包成入库成品
-python3 tests/test_pipeline.py      # 63 项结构自检（≈8 s）
+python3 tests/test_pipeline.py      # 65 项结构自检（≈8 s）
 python3 scripts/boot_env_report.py 'IBM-1EET73WW(1.19).rom'   # USB/PXE/启动设备清单
 ```
 
@@ -118,7 +118,7 @@ python3 scripts/boot_env_report.py 'IBM-1EET73WW(1.19).rom'   # USB/PXE/启动�
 | `scripts/boot_env_report.py` | USB/PXE/启动设备清单的硬事实 |
 | `scripts/checksum_probe.py` | 整片校验假设矩阵（已排除项留档） |
 | `scripts/updater_extract.py` / `exepack.py` | 官方更新包解包、危机盘重建 |
-| `tests/test_pipeline.py` | 63 项端到端结构自检 |
+| `tests/test_pipeline.py` | 65 项端到端结构自检 |
 
 ---
 

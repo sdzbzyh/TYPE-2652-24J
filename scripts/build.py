@@ -305,6 +305,9 @@ def main() -> int:
             if p.get("release"):
                 selected.append(p)
         elif args.all:
+            if p.get("requires_blob") and not (REPO / p["blob"]).is_file():
+                print(f"[*] 跳过 {p['id']}：需要外部 blob {p['blob']}（--all 不强制）")
+                continue
             selected.append(p)
         elif args.enable:
             if p["id"] in args.enable:

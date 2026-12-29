@@ -218,6 +218,13 @@ def test_presets() -> None:
     changed = sum(1 for i in range(len(base)) if base[i] != rom[i])
     check("modern 与官方的差异 < 20 KB（只有补丁本身）", 0 < changed < 20480, f"{changed} B")
 
+    r_all = run("scripts/build.py", "--all", "--tag", "all-test", "--no-fl1")
+    check("--all 在缺少 local/user-oprom.bin 时自动跳过而不报错", r_all.returncode == 0,
+          r_all.stdout.strip().splitlines()[-1] if r_all.stdout else "")
+    if r_all.returncode == 0:
+        all_rom = (ROOT / "dist" / "1EET73WW-all-test.rom").read_bytes()
+        check("--all 的结果与 modern 预设一致（同样 5 个改造）", all_rom == rom)
+
     rel = Path("releases/modern-1.0")
     if rel.is_dir():
         sums = {}
