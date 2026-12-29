@@ -105,6 +105,21 @@ def test_bmp_tool() -> None:
             check(f"blobs/{name} 结构合法", bmp_tool.check(p) == 0)
 
 
+def test_test_oprom() -> None:
+    print("\n[4b] 测试用选项 ROM（注入实验用）")
+    import mk_test_oprom
+
+    rom = mk_test_oprom.build("A30 INJECT OK", 2048)
+    check("签名 55 AA 且长度字节 = 4", rom[:3] == b"\x55\xAA\x04")
+    check("整块 sum8 == 0", sum(rom) & 0xFF == 0)
+    check("入口以 mov si,msg 开头", rom[6:9] == bytes([0xBE]) + mk_test_oprom.MSG_AT.to_bytes(2, "little"))
+    check("以 retf 结束（AX=0/CF=0）", rom[0x18:0x1B] == b"\x31\xC0\xCB")
+    check("文本就位", rom[mk_test_oprom.MSG_AT:].split(b"\x00")[0] == b"A30 INJECT OK")
+    blob = Path("blobs/test-oprom-2k.bin")
+    if blob.is_file():
+        check("blobs/test-oprom-2k.bin 与生成器一致", blob.read_bytes() == rom)
+
+
 def test_fl1() -> None:
     print("\n[5] FL1 容器可逆性")
     data = BASE_FL1.read_bytes()
@@ -143,6 +158,7 @@ def main() -> int:
     test_modules(rom)
     test_microcode(rom)
     test_bmp_tool()
+    test_test_oprom()
     test_fl1()
     test_build()
     print("\n" + "=" * 68)

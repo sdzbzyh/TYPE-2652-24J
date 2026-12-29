@@ -25,11 +25,13 @@ IBM ThinkPad **TYPE-2652-24J**（A30/A31 系列）BIOS / EC 固件仓库，包�
 - `scripts/exepack.py` — Microsoft EXEPACK 解包器（分析官方 DOS 工具用）
 - `scripts/diff_report.py` — 逐字节比较两个镜像，并把差异段标注到 BCP 模块上
 - `scripts/microcode_tool.py` — Intel 微码容器（`update0`）解析/校验/替换（2048 B、步长 0x801、U32 和 == 0）
+- `scripts/mk_test_oprom.py` — 生成 2 KB 测试选项 ROM（证明"注入的 ROM 会不会被执行"）
 - `scripts/boot_env_report.py` — USB / PXE / 启动设备清单的硬事实报告（能不能现代启动）
 - `scripts/bmp_tool.py` — 8bpp BMP 校验/生成/转换（开机画面就是 8bpp BMP，纯 Python 无 PIL）
 - `docs/BIOS_MOD_GUIDE.md` — 实测固件结构、可改/不可改区域、校验和体系与验证阶梯
 - `docs/RELEASE.md` — 发布镜像里到底有什么（哈希、逐字节差异、上机预期、回滚）
 - `docs/PATCHES.md` — 逐个补丁的原理与复核方法
+- `docs/BIG_CHIP_PLAN.md` — 有编程器 / 可换大容量芯片之后：能做什么、值得做什么
 - `docs/MODERN_BOOT.md` — 现代 U 盘 / 网络 / 设置项三大问题的可行性评估（含证据与做法）
 - `docs/VERIFICATION.md` — **上机验证阶梯**（危机盘 → 官方空刷 → 自制容器 → 发布镜像）
 - `docs/FLASHING.md` — **刷写与回滚手册**（风险分级 R0–R4、PHLASH16 开关、危机盘重建）
