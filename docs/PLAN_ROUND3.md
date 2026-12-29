@@ -5,10 +5,13 @@
 > R2 结构改 / R3 重压缩 / R4 危险，明确不做）。
 > 当前基线：LH5 编码器 + 原位重压缩 + FL1 重打包已就绪。
 
-**进展（P1 已落地，见 §7）**：`scripts/microcode_tool.py`、`scripts/bmp_tool.py`、
+**进展（P1/P2 已落地）**：`scripts/microcode_tool.py`、`scripts/bmp_tool.py`、
 `patches/README.md`、`docs/PATCHES.md`、`build.py --release` 已完成；
 `90-demo-module-relocate` 已删除；`50-boot-logo` 已能构建（未上机）。
 **微码这一项被实测推翻 —— 现役 5 条已是社区库最新版本，不需要升级（见 §1.1）。**
+另外 round 5 还额外解决了一个基础问题：**扩展校验的"余额字段"被证明是 `EXTD@0x691C4`**
+（两个官方样本都满足 `EXTD == -(区间其余部分之和)`），修正改为默认开启，
+发布镜像现在 `sum8==0` 且 `sum32==0`；结构自检扩到 27 项。
 
 ---
 
