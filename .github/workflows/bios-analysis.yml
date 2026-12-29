@@ -1,0 +1,140 @@
+name: ThinkPad A30 BIOS Unpack & Audit
+
+# 纯 Python 3 套件：解 BCPVPD(.FL1) → 512KB 镜像 → 35 个 BCP 模块（LH5 解压）
+# → Option ROM / ACPI 抽取 → 1802 白名单定位 → 校验和检查。
+# 不依赖任何闭源工具（不需要 phcomp.exe / phnxdeco 二进制）；
+# capstone 只用于反汇编上下文，缺失时会自动降级（并给出提示）。
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - main
+      - "arena/**"
+    paths:
+      - "scripts/**"
+      - "IBM-1EET73WW(1.19).rom"
+      - "$0182000.FL1"
+      - ".github/workflows/bios-analysis.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  unpack-and-audit:
+    name: Unpack & audit firmware
+    runs-on: ubuntu-latest
+    steps:
+      - name: 1. Checkout
+        uses: actions/checkout@v4
+
+      - name: 2. Set up Python + capstone
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install capstone
+        run: python3 -m pip install --upgrade pip capstone
+
+      - name: 3. Verify firmware hashes (防止分析到错误的文件)
+        shell: bash
+        run: |
+          set -euo pipefail
+          check() {
+            local file="$1" want="$2"
+            local got
+            got=$(sha256sum "$file" | awk '{print $1}')
+            if [ "$got" != "$want" ]; then
+              echo "::error file=$file::SHA256 mismatch: expected $want, got $got"
+              exit 1
+            fi
+            echo "OK: $file -> $got"
+          }
+          check "IBM-1EET73WW(1.19).rom" "70f33fac79b4c436d1df8bb9a841ea577f18f497667d013aa94b6ed80c564903"
+          check '$0182000.FL1'           "0d432098bc9939461c122db5568e949a10fe7daaa3f38f8287aa8c06afa24f0c"
+
+      - name: 4. Unpack BCPVPD (.FL1) → full image
+        run: |
+          mkdir -p output/fl1
+          python3 scripts/bcpvpd.py '$0182000.FL1' output/fl1/A30_from_FL1.bin \
+            --compare 'IBM-1EET73WW(1.19).rom'
+
+      - name: 5. Analyze official ROM (modules + Option ROM + ACPI)
+        run: |
+          mkdir -p output/rom
+          python3 scripts/bios_analyzer.py 'IBM-1EET73WW(1.19).rom' output/rom
+
+      - name: 6. Analyze FL1 (decompressed first)
+        run: python3 scripts/bios_analyzer.py '$0182000.FL1' output/fl1/analysis
+
+      - name: 7. Locate 1802 / MiniPCI whitelist (exit 2 = not present, expected for A30)
+        run: |
+          set +e
+          python3 scripts/find_1802.py 'IBM-1EET73WW(1.19).rom' output/whitelist
+          rc=$?
+          if [ $rc -eq 2 ]; then
+            echo "::notice::本固件未发现 1802 白名单机制（A30/2001 预期结果）"
+          elif [ $rc -ne 0 ]; then
+            echo "::error::find_1802.py failed with exit code $rc"
+            exit $rc
+          fi
+
+      - name: 8. Checksum / structure overview
+        run: python3 scripts/patch_tools.py inspect 'IBM-1EET73WW(1.19).rom' > output/checksums.json
+
+      - name: "9. Self-test: 解压器可逆性 + 模块完整性"
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import sys, struct
+          from pathlib import Path
+          sys.path.insert(0, "scripts")
+          from bios_analyzer import enumerate_bcp_modules, MODULE_HEADER_LEN
+          from lh5 import lh5_decode
+
+          rom = Path("IBM-1EET73WW(1.19).rom").read_bytes()
+          mods = enumerate_bcp_modules(rom)
+          assert len(mods) == 35, f"expected 35 modules, got {len(mods)}"
+          bad = []
+          for m in mods:
+              if m["compression"] != "LH5":
+                  continue
+              off = m["offset"] + MODULE_HEADER_LEN
+              blob = rom[off:off + m["packed_len"]]
+              declared = struct.unpack_from("<I", blob, 0)[0]
+              if declared != m["expanded_len"]:
+                  bad.append((m["name"], "header length mismatch"))
+                  continue
+              try:
+                  out = lh5_decode(blob[4:], m["expanded_len"])
+              except Exception as exc:
+                  bad.append((m["name"], f"decode error: {exc}"))
+                  continue
+              if len(out) != m["expanded_len"]:
+                  bad.append((m["name"], f"short output {len(out)}"))
+          if bad:
+              for name, why in bad:
+                  print(f"::error::{name}: {why}")
+              sys.exit(1)
+          print(f"OK: {len(mods)} modules parsed, all LH5 modules decompress to declared size")
+          PY
+
+      - name: 10. Job summary
+        run: |
+          {
+            echo "### ThinkPad A30 (1EET73WW) BIOS 解包与审计"
+            echo ""
+            echo '```'
+            cat output/rom/summary.txt
+            echo '```'
+            echo ""
+            echo "#### 1802 白名单定位结论"
+            echo ""
+            sed -n '1,200p' output/whitelist/whitelist_findings.md
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: 11. Upload artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: a30-bios-unpacked
+          path: output/
+          if-no-files-found: error
