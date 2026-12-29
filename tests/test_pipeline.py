@@ -183,6 +183,62 @@ def test_build() -> None:
     check("release 模块链 35/35", r.returncode == 0)
 
 
+def test_presets() -> None:
+    print("\n[7] 预设与「完整现代化」镜像")
+    import json as _json
+
+    presets = sorted((Path("presets")).glob("*.json"))
+    check("presets/ 有 modern 与 modern-usb",
+          {p.stem for p in presets} == {"modern", "modern-usb"}, str([p.stem for p in presets]))
+
+    patch_ids = set()
+    for f in sorted(Path("patches").glob("*.json")):
+        patch_ids.add(_json.loads(f.read_text(encoding="utf-8"))["id"])
+    for f in presets:
+        data = _json.loads(f.read_text(encoding="utf-8"))
+        missing = [i for i in data["patches"] if i not in patch_ids]
+        check(f"预设 {f.stem} 引用的补丁都存在", not missing, str(missing))
+
+    r = run("scripts/build.py", "--preset", "modern", "--tag", "modern-test")
+    check("modern 预设构建成功", r.returncode == 0, r.stdout.strip().splitlines()[-1])
+    rom = (ROOT / "dist" / "1EET73WW-modern-test.rom").read_bytes()
+    base = BASE_ROM.read_bytes()
+    check("modern 镜像 524288 B", len(rom) == 524288)
+    mods = enumerate_bcp_modules(rom)
+    check("modern 模块数 36（多出注入的 oprom3）", len(mods) == 36, str(len(mods)))
+    check("modern 引导块区与官方逐字节相同", rom[:0x2000] == base[:0x2000])
+    check("modern 标准校验 sum8 == 0", checksum8(rom[:0x2000]) == 0)
+    import struct as _s
+    ext = sum(_s.unpack_from("<%dI" % ((0x7B000 - 0x2000) // 4), rom, 0x2000)) & 0xFFFFFFFF
+    check("modern 扩展校验 sum32 == 0", ext == 0, f"0x{ext:08X}")
+    logo = next(m for m in mods if m["unique_name"] == "logo9.ROM")
+    logo_plain = plaintext_of(rom, logo)
+    check("modern 里能看到自绘开机画面（logo9 明文是 BM 开头的 8bpp BMP）",
+          logo_plain[:2] == b"BM" and len(logo_plain) == 49318)
+    changed = sum(1 for i in range(len(base)) if base[i] != rom[i])
+    check("modern 与官方的差异 < 20 KB（只有补丁本身）", 0 < changed < 20480, f"{changed} B")
+
+    r_all = run("scripts/build.py", "--all", "--tag", "all-test", "--no-fl1")
+    check("--all 在缺少 local/user-oprom.bin 时自动跳过而不报错", r_all.returncode == 0,
+          r_all.stdout.strip().splitlines()[-1] if r_all.stdout else "")
+    if r_all.returncode == 0:
+        all_rom = (ROOT / "dist" / "1EET73WW-all-test.rom").read_bytes()
+        check("--all 的结果与 modern 预设一致（同样 5 个改造）", all_rom == rom)
+
+    rel = Path("releases/modern-1.0")
+    if rel.is_dir():
+        sums = {}
+        for line in (rel / "SHA256SUMS").read_text().splitlines():
+            h, name = line.split("  ", 1)
+            sums[name] = h
+        for name in ("1EET73WW-modern.rom", "1EET73WW-modern.FL1"):
+            f = rel / name
+            ok = f.is_file() and hashlib.sha256(f.read_bytes()).hexdigest() == sums.get(name)
+            check(f"入库成品 {name} 与 SHA256SUMS 一致", ok)
+        shipped = (rel / "1EET73WW-modern.rom").read_bytes()
+        check("入库成品与重新构建逐字节相同（可复现）", shipped == rom)
+
+
 def main() -> int:
     print("=" * 68)
     print("A30 BIOS 工具链自检（结构层面，非上机验证）")
@@ -195,6 +251,7 @@ def main() -> int:
     test_inject(rom)
     test_fl1()
     test_build()
+    test_presets()
     print("\n" + "=" * 68)
     if FAILS:
         print(f"❌ {len(FAILS)} 项失败：")

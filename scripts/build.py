@@ -260,6 +260,8 @@ def main() -> int:
     ap.add_argument("--all", action="store_true", help="启用所有补丁（含实验项）")
     ap.add_argument("--release", action="store_true",
                     help="只构建 patch 里标了 \"release\": true 的补丁（发布集）")
+    ap.add_argument("--preset", default=None,
+                    help="按 presets/<name>.json 里列出的补丁集构建（如 modern）")
     ap.add_argument("--tag", default=None, help="构建名，默认按启用的补丁自动生成")
     args = ap.parse_args()
 
@@ -282,12 +284,30 @@ def main() -> int:
         patches.append(data)
     print(f"[*] 发现 {len(patches)} 个补丁定义")
 
+    preset_ids = None
+    if args.preset:
+        preset_path = REPO / "presets" / f"{args.preset}.json"
+        if not preset_path.is_file():
+            raise SystemExit(f"[!] 找不到预设 {preset_path}")
+        preset_ids = json.loads(preset_path.read_text(encoding="utf-8"))["patches"]
+        known = {p["id"] for p in patches}
+        missing = [i for i in preset_ids if i not in known]
+        if missing:
+            raise SystemExit(f"[!] 预设 {args.preset} 引用了不存在的补丁: {missing}")
+        print(f"[*] 预设 {args.preset}: {len(preset_ids)} 个补丁 {preset_ids}")
+
     selected = []
     for p in patches:
-        if args.release:
+        if preset_ids is not None:
+            if p["id"] in preset_ids:
+                selected.append(p)
+        elif args.release:
             if p.get("release"):
                 selected.append(p)
         elif args.all:
+            if p.get("requires_blob") and not (REPO / p["blob"]).is_file():
+                print(f"[*] 跳过 {p['id']}：需要外部 blob {p['blob']}（--all 不强制）")
+                continue
             selected.append(p)
         elif args.enable:
             if p["id"] in args.enable:
@@ -361,7 +381,7 @@ def main() -> int:
         chk_extended = extended_checksum_sum(image)
         print(f"[*] 扩展校验和: EXTD(0x{EXTD_VALUE_OFF:X}) 补差额 0x{delta:08X} → sum32={chk_extended}")
 
-    tag = args.tag or ("baseline" if not applied else "+".join(p["id"] for p in applied))
+    tag = args.tag or (args.preset or ("baseline" if not applied else "+".join(p["id"] for p in applied)))
     out_dir = Path(args.out)
     out_dir.mkdir(parents=True, exist_ok=True)
     rom_path = out_dir / f"1EET73WW-{tag}.rom"

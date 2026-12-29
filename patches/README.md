@@ -47,6 +47,9 @@ python3 scripts/build.py --enable boot-logo --fix-extended
   ],
   "replace_with_file": "blobs/x.bmp", // 或整块替换明文（与 edits 二选一）
 
+  "blob": "local/x.bin",              // type == "inject"：要注入的选项 ROM
+  "requires_blob": true,              // --all 时若 blob 不存在则自动跳过（显式 --enable 仍会报错）
+
   "fixups": ["auto"]                  // 自动修 Option ROM / ACPI 表校验和
 }
 ```

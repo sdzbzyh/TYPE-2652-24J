@@ -1,0 +1,15 @@
+{
+  "id": "modern-usb",
+  "description": "modern + 用户自备的 USB 启动 ROM（需要 local/user-oprom.bin）",
+  "patches": [
+    "vbios-oem-string",
+    "strings0-banner",
+    "boot-logo",
+    "acpi-kou-constant",
+    "inject-user-rom"
+  ],
+  "notes": [
+    "构建前把第三方 ROM 放到 local/user-oprom.bin（≤64 KB，标准 55 AA 选项 ROM）",
+    "这个预设不含测试 ROM，注入位留给真正要用的那个 ROM"
+  ]
+}

@@ -1,0 +1,17 @@
+{
+  "id": "modern",
+  "description": "「完整现代化」镜像：把所有已实现且结构可验证的改造一次装上",
+  "patches": [
+    "vbios-oem-string",
+    "strings0-banner",
+    "boot-logo",
+    "acpi-kou-constant",
+    "inject-test-oprom"
+  ],
+  "notes": [
+    "不含 identity（它只是构建自证，不是改造）",
+    "不含 inject-user-rom（需要用户自备 ROM 文件，见 docs/RELEASE.md）",
+    "acpi-kou-constant 是语义未确认的 SSDT 常量 demo，已在 manifest 里标注",
+    "注入的 oprom3 是 2 KB 测试 ROM：上机若看到 'A30 INJECT OK' 说明注入路径成立"
+  ]
+}

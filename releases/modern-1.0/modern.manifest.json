@@ -1,0 +1,280 @@
+{
+  "generated_utc": "2026-12-29T03:01:20+00:00",
+  "tag": "modern",
+  "baseline": {
+    "file": "IBM-1EET73WW(1.19).rom",
+    "size": 524288,
+    "sha256": "70f33fac79b4c436d1df8bb9a841ea577f18f497667d013aa94b6ed80c564903"
+  },
+  "output": {
+    "rom": "dist/1EET73WW-modern.rom",
+    "rom_size": 524288,
+    "rom_sha256": "cb24a3a0b2cb44c1a2d57500a673099673ce5c15a9ad16cdc528d118917a33c1",
+    "fl1": "dist/1EET73WW-modern.FL1",
+    "fl1_meta": {
+      "image_size": 526726,
+      "payload_size": 436105,
+      "container_size": 436187,
+      "roundtrip_ok": true,
+      "container_sha256": "46c63058097d90e7f5c8a3dc6466ffb30908bf0d43702173815db4e45a2b0157",
+      "boot_block_note": "沿用原厂 FL1 的 [0,0x2000) 引导块区，0x2000 以上用构建镜像（与原厂 FL1 的差异恰好等于补丁）",
+      "trailer_bytes": 2438,
+      "trailer_note": "沿用原厂 FL1 解压后 0x80000 之后的 2438 B 附加数据表（ZQDS/ZFLPF 等，原样复制）"
+    },
+    "identical_to_baseline": false
+  },
+  "patches": [
+    {
+      "id": "vbios-oem-string",
+      "type": "bytes",
+      "description": "把 ATI VBIOS 的 OEM 标识 lxibm.ven 改成 type2652j（同长度覆盖，未压缩 oprom0，自动修 Option ROM 校验和）",
+      "changed": [
+        {
+          "offset": "0x4ecf7",
+          "before": "6c7869626d2e76656e",
+          "after": "74797065323635326a"
+        }
+      ],
+      "checksum_fixups": [
+        {
+          "kind": "OptionROM",
+          "offset": "0x4ec05",
+          "size": 70656,
+          "sum8_before": 104,
+          "sum8_after": 0
+        }
+      ],
+      "notes": "纯标识性改动，用来验证『原地改 + 校验和重算』链路；不改变显卡初始化行为。oem 串位于 0x4ECF7（全 ROM 唯一）。"
+    },
+    {
+      "id": "acpi-kou-constant",
+      "type": "bytes",
+      "description": "改 TP-SSDT2 里 Method(KOU2) 的返回常量 0x64(100) → 0x5F(95)（未压缩 ACPI 表，自动修表校验和）",
+      "changed": [
+        {
+          "offset": "0x71ffc",
+          "before": "64",
+          "after": "5f"
+        }
+      ],
+      "checksum_fixups": [
+        {
+          "kind": "ACPI",
+          "offset": "0x71fca",
+          "size": 51,
+          "sum8_before": 251,
+          "sum8_after": 0
+        }
+      ],
+      "notes": "KOU1/KOU2 的 AML 只有 `Return(0x64)`；语义未经验证（疑似温控阈值/上限），改动前请先用 iasl 反编译确认，再在实机上观察温度与风扇行为。"
+    },
+    {
+      "id": "strings0-banner",
+      "type": "module",
+      "description": "改 strings0 里的一条 POST 横幅文本（压缩模块 → 重新 -lh5- 压缩，必要时搬到自由区）",
+      "module_meta": {
+        "module": "strings0.ROM",
+        "mode": "in_place_recompressed",
+        "offset": "0x778d4",
+        "compression": "lh5",
+        "plaintext_len": 26494,
+        "payload_len": 10955,
+        "old_payload_len": 10996,
+        "bytes_freed": 41,
+        "new_sha256": "a158202c7723a65dd14fa8525c6191f84829596c4d68ed74ddc5b5692dd67054",
+        "edits": [
+          {
+            "find": "464f52204556414c554154494f4e204f4e4c592e204e4f5420464f5220524553414c452e",
+            "at": "0x1587",
+            "replace": "556e6f6666696369616c20636f6d6d756e697479206275696c6420284172656e61292020"
+          }
+        ]
+      },
+      "notes": "strings0 是 STRPACK 字符串表，其它模块用**模块内偏移**引用它，所以只能做等长替换；本补丁把 IBM 的 'FOR EVALUATION ONLY. NOT FOR RESALE.' 换成自建版标识，用来验证『压缩模块 → 明文改 → 重压缩 → 回填』整条链路。等长替换保证字符串偏移不变。"
+    },
+    {
+      "id": "boot-logo",
+      "type": "module",
+      "description": "把开机画面 logo9（268×180 8bpp BMP）换成自绘极简图",
+      "module_meta": {
+        "module": "logo9.ROM",
+        "mode": "in_place_recompressed",
+        "offset": "0x70945",
+        "compression": "lh5",
+        "plaintext_len": 49318,
+        "payload_len": 1245,
+        "old_payload_len": 4499,
+        "bytes_freed": 3254,
+        "new_sha256": "bbb6bd1d4fe34987d56f34841fd1ffd80b41e6c19c14b2f877f98d0be65a5c8a",
+        "edits": [
+          {
+            "replace_whole_plaintext": "blobs/logo9-268x180.bmp",
+            "size": 49318,
+            "sha256": "bbb6bd1d4fe34987d56f34841fd1ffd80b41e6c19c14b2f877f98d0be65a5c8a"
+          }
+        ]
+      },
+      "notes": "logo9 就是 POST 时的 IBM ThinkPad 开机画面（268×180、8bpp、像素从 0x436 起，49318 B 与 0x436+268×180 完全吻合）。替换图必须同尺寸同 bpp，本仓库用 scripts/bmp_tool.py gen 生成（纯 Python，无 PIL）。真实观感只能上机验证；结构合法性由 bmp_tool check 保证。"
+    },
+    {
+      "id": "inject-test-oprom",
+      "type": "inject",
+      "description": "把 2 KB 测试选项 ROM 作为新模块注入空闲区（验证固件会不会执行注入的 ROM）",
+      "inject_meta": {
+        "module": "oprom3",
+        "offset": "0x2000",
+        "type_char": "R",
+        "id": 3,
+        "size": 2048,
+        "load_segment": "0x0",
+        "load_offset": "0x0",
+        "chained": "bioscode3.ROM",
+        "old_head": "bioscode3.ROM",
+        "modules_before": 35,
+        "modules_after": 36,
+        "chains": 2,
+        "reachable": 36,
+        "broken_prev": [],
+        "standard_checksum": 0,
+        "extended_checksum": 0,
+        "standard_delta": 0,
+        "extended_delta": 1419333793
+      },
+      "notes": "这是 docs/BIG_CHIP_PLAN.md 的 P1 实验：屏幕出现 'A30 INJECT OK' 就说明固件会加载注入的模块，可以继续塞 Plop/xTIDE/iPXE。只保证结构合法（模块 36 个、链 2 条可遍历、sum8/sum32 为 0），**未上机验证**。"
+    }
+  ],
+  "verification": {
+    "module_count": 36,
+    "chain_heads": [
+      "oprom3.ROM",
+      "bioscode0.ROM"
+    ],
+    "chains": [
+      [
+        "oprom3.ROM",
+        "bioscode3.ROM",
+        "bioscode2.ROM",
+        "bioscode1.ROM",
+        "acpi3.ROM",
+        "tcpa_Q0.ROM",
+        "miser0.ROM",
+        "template0.ROM",
+        "setup0.ROM",
+        "oprom0.ROM",
+        "romexec1.ROM",
+        "logo11.ROM",
+        "oprom2.ROM",
+        "romexec0.ROM",
+        "bioscode0.ROM",
+        "logo10.ROM",
+        "logo9.ROM",
+        "logo8.ROM",
+        "logo7.ROM",
+        "logo6.ROM",
+        "logo5.ROM",
+        "logo4.ROM",
+        "logo3.ROM",
+        "logo2.ROM",
+        "logo1.ROM",
+        "logo0.ROM",
+        "acpi4.ROM",
+        "acpi2.ROM",
+        "acpi1.ROM",
+        "acpi0.ROM",
+        "oprom1.ROM",
+        "decompcode0.ROM",
+        "update0.ROM",
+        "strings0.ROM",
+        "display0.ROM"
+      ],
+      [
+        "bioscode0.ROM"
+      ]
+    ],
+    "problems": [],
+    "ok": true
+  },
+  "module_changes": [
+    {
+      "module": "oprom3.ROM",
+      "new_offset": "0x2000",
+      "compression": "none",
+      "sha256": "5c5735dab42f0037484365b0736cfadcf17fb465d4beabb9a7dddf4924dad520"
+    },
+    {
+      "module": "oprom0.ROM",
+      "new_offset": "0x4ebea",
+      "compression": "none",
+      "sha256": "f68532713386ef169dd9355a41ea28f90fe45bb4acd3f44220e4f1af15f85512"
+    },
+    {
+      "module": "romexec0.ROM",
+      "new_offset": "0x69119",
+      "compression": "none",
+      "sha256": "1ab4e44c6b5d017ead244b6894966631d1281eb5ee58e3de37d7efbdfd86ffd1"
+    },
+    {
+      "module": "logo9.ROM",
+      "new_offset": "0x70945",
+      "compression": "LH5",
+      "sha256": "bbb6bd1d4fe34987d56f34841fd1ffd80b41e6c19c14b2f877f98d0be65a5c8a"
+    },
+    {
+      "module": "acpi2.ROM",
+      "new_offset": "0x71faf",
+      "compression": "none",
+      "sha256": "2b9eb2a404bf737a5cc83c1dab79db3b4da9630cffa6f4f43dbfa2f16c48026d"
+    },
+    {
+      "module": "strings0.ROM",
+      "new_offset": "0x778d4",
+      "compression": "LH5",
+      "sha256": "a158202c7723a65dd14fa8525c6191f84829596c4d68ed74ddc5b5692dd67054"
+    }
+  ],
+  "checksums": {
+    "option_roms": [
+      {
+        "offset": "0x4ec05",
+        "size": 70656,
+        "sum8": 0
+      }
+    ],
+    "acpi_tables": [
+      {
+        "offset": "0x71fca",
+        "size": 51,
+        "sum8": 0
+      },
+      {
+        "offset": "0x72018",
+        "size": 51,
+        "sum8": 0
+      }
+    ],
+    "standard": {
+      "range": [
+        "0x0",
+        "0x2000"
+      ],
+      "checksum_byte": "0x1fff",
+      "sum8": 0,
+      "ok": true,
+      "confidence": "verified (official ROM 与 FL1 解压镜像双样本)"
+    },
+    "extended": {
+      "range": [
+        "0x2000",
+        "0x7b000"
+      ],
+      "sum32": 0,
+      "ok": true,
+      "field": "0x691c4",
+      "confidence": "strong inference —— 两个官方样本都满足 sum32==0 且 EXTD 值 == -(其余部分之和)；但\"flasher 是否检查\"无法离线证明"
+    },
+    "fix_actions": [],
+    "whole_rom_note": "标准校验已实测：[0x0,0x2000) 字节和==0，校验字节在 0x1FFF；扩展校验按 [0x2000,0x7B000) 的 32 位累加==0 处理，可调字段假定为 EXTD 数值；PHLASH16 的 /CS 会做这两项检查且发生在编程之前（失败=安全中止）。详见 docs/FLASHING.md。"
+  },
+  "flashable": false,
+  "flashable_reason": "无 A30 实机验证；扩展校验的『可调字段』仍是假设。按 docs/FLASHING.md 的风险分级操作：先用官方危机恢复盘确认能刷回去，再刷本仓库镜像；/CS 校验失败属安全中止，可去掉 /cs 重刷。"
+}
